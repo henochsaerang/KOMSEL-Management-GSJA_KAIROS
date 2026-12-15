@@ -159,7 +159,52 @@
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
         </div>
     @endif
-
+    
+    {{-- REKOMENDASI KUNJUNGAN PRIORITAS --}}
+    @if(!session('is_super_admin') && isset($rekomendasi) && count($rekomendasi) > 0)
+    <div class="mb-4">
+        <div class="d-flex align-items-center mb-3">
+            <h6 class="fw-bold mb-0 text-adaptive" style="color: var(--bs-body-color);">
+                <i class="bi bi-star-fill text-warning me-2"></i>Rekomendasi Prioritas Minggu Ini
+            </h6>
+        </div>
+        <div class="row g-3">
+            @foreach($rekomendasi as $rek)
+            <div class="col-12 col-md-4">
+                <div class="card shadow-sm border-0 h-100" style="background: var(--element-bg); border-radius: 12px; border: 1px solid var(--border-color) !important;">
+                    <div class="card-body p-3 d-flex flex-column">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 rounded-pill">
+                                Urgensi: {{ $rek['skor_urgensi'] }} Poin
+                            </span>
+                            <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill">
+                                {{ $rek['kategori'] }}
+                            </span>
+                        </div>
+                        <h6 class="fw-bold mb-1" style="color: var(--bs-body-color);">{{ $rek['nama_anggota'] }}</h6>
+                        
+                        @if($rek['kategori'] == 'Belum Pernah')
+                            <small class="text-secondary mb-3 d-block">Aging: Belum Pernah Dikunjungi</small>
+                        @elseif($rek['kategori'] == 'Ultah')
+                            <small class="text-secondary mb-3 d-block">Prioritas: Ulang Tahun Minggu Ini</small>
+                        @else
+                            <small class="text-secondary mb-3 d-block">Aging: {{ $rek['akumulasi_aging'] / 10 }} Bulan (Belum Dikunjungi)</small>
+                        @endif
+                        
+                        <div class="mt-auto">
+                            {{-- Lempar parameter member_id ke halaman create biar gak usah milih manual lagi --}}
+                            <a href="{{ route('kunjungan.create', ['member_id' => $rek['member_id']]) }}" class="btn btn-sm btn-primary w-100 rounded-pill fw-bold shadow-sm">
+                                <i class="bi bi-calendar-plus me-1"></i> Jadwalkan
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            @endforeach
+        </div>
+    </div>
+    @endif
+    
     {{-- FILTER NAVIGATION --}}
     <div class="filter-wrapper">
         <div class="filter-nav-container">
@@ -168,6 +213,8 @@
             <button type="button" class="filter-nav-btn" data-filter="Terjadwal">Terjadwal</button>
             <button type="button" class="filter-nav-btn" data-filter="Diproses">Menunggu ACC</button>
             <button type="button" class="filter-nav-btn" data-filter="Selesai">Selesai</button>
+            {{-- TAMBAHAN: TAG GAGAL (BATAL) --}}
+            <button type="button" class="filter-nav-btn" data-filter="Batal">Gagal</button>
         </div>
     </div>
     
@@ -273,7 +320,7 @@
                                     @endif
 
                                     {{-- LIHAT DETAIL --}}
-                                    @if($visit['status'] == 'Selesai')
+                                    @if($visit['status'] == 'Selesai' || $visit['status'] == 'Batal')
                                         <button class="btn btn-sm btn-light border text-secondary flex-grow-1 flex-md-grow-0" 
                                                 onclick="openReportModal(this)" 
                                                 data-id="{{ $visit['id'] }}" 
@@ -287,12 +334,14 @@
                                     @endif
 
                                     {{-- HAPUS --}}
-                                    <form action="{{ route('kunjungan.destroy', $visit['id']) }}" method="POST" onsubmit="return confirm('Hapus data kunjungan ini?');">
-                                        @csrf @method('DELETE')
-                                        <button type="submit" class="btn btn-sm btn-light border text-danger" title="Hapus">
-                                            <i class="bi bi-trash"></i>
-                                        </button>
-                                    </form>
+                                    @if($canApprove || $visit['pic_id'] == Auth::id())
+                                        <form action="{{ route('kunjungan.destroy', $visit['id']) }}" method="POST" onsubmit="return confirm('Hapus data kunjungan ini?');">
+                                            @csrf @method('DELETE')
+                                            <button type="submit" class="btn btn-sm btn-light border text-danger" title="Hapus">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </form>
+                                    @endif
                                 </div>
                             </td>
                         </tr>
@@ -443,12 +492,10 @@
             if(removePhotoBtn) removePhotoBtn.classList.remove('d-none');
             document.querySelector('.modal-title').textContent = "Laporan Realisasi";
 
-            // LOGIKA PENTING: Toggle Required berdasarkan Status
             const updateRequired = () => {
                 const status = document.querySelector('input[name="status_akhir"]:checked').value;
                 const hasExistingPhoto = !!photoUrl;
                 
-                // Jika Status SELESAI dan BELUM ADA FOTO -> Wajib
                 if (status === 'Selesai' && !hasExistingPhoto) {
                     fileInput.setAttribute('required', 'required');
                     if(warningText) warningText.classList.remove('d-none');
@@ -458,18 +505,12 @@
                 }
             };
 
-            // 1. Jalankan check awal
             updateRequired();
-
-            // 2. Jalankan check saat ganti status radio button
             statusRadios.forEach(r => r.addEventListener('change', updateRequired));
-            
-            // 3. (Opsional) Reset saat foto dihapus/ditambah
             fileInput.addEventListener('change', function() {
                 if(this.files.length > 0 && warningText) warningText.classList.add('d-none');
             });
         }
-
         modal.show();
     }
 
@@ -533,7 +574,6 @@
                 previewBox.classList.add('d-none');
                 previewImg.src = '';
                 
-                // Re-check required logic jika foto dihapus manual
                 const status = document.querySelector('input[name="status_akhir"]:checked');
                 if(status && status.value === 'Selesai') {
                     fileInput.setAttribute('required', 'required');

@@ -112,12 +112,11 @@
                 @csrf
                 
                 <div class="row g-4">
-                    {{-- KIRI: PILIH PELAYAN DULU (Jika Admin) --}}
+                    {{-- KIRI: PILIH PELAYAN --}}
                     <div class="col-lg-6">
                         <label class="form-label">PIC / Pelayan</label>
                         
                         @if($canManagePelayan)
-                            {{-- ADMIN: PILIH PELAYAN --}}
                             <div class="custom-dropdown" id="pelayanDropdown">
                                 <input type="hidden" name="pic_id" id="picIdInput" required>
                                 
@@ -132,38 +131,36 @@
                                     </div>
                                     <div class="dropdown-options">
                                         @foreach($pelayans as $p)
-                                            @php
-                                                // Pastikan 'komsels' adalah array valid JSON
-                                                $komselsArray = is_array($p['komsels']) ? $p['komsels'] : [];
-                                            @endphp
                                             <div class="dropdown-item-custom" 
                                                  data-value="{{ $p['id'] }}" 
                                                  data-text="{{ $p['nama'] }}"
-                                                 data-komsels='{{ json_encode($komselsArray) }}'>
+                                                 data-komsels='{{ json_encode($p['komsels'] ?? []) }}'>
                                                 {{ $p['nama'] }}
                                             </div>
                                         @endforeach
                                     </div>
                                 </div>
                             </div>
-                            <div class="form-text mt-1 small"><i class="bi bi-info-circle me-1"></i>Pilih Pelayan untuk menyaring daftar anggota.</div>
+                            <div class="form-text mt-1 small"><i class="bi bi-info-circle me-1"></i>Admin dapat menugaskan pelayan lain.</div>
                         @else
-                            {{-- LEADER: READONLY --}}
+                            {{-- UNTUK LEADER, PARTNER, OTR: Nama Asli (Anda) --}}
                             <div class="d-flex align-items-center p-3 border rounded-3" style="background-color: var(--element-bg-subtle); border-color: var(--border-color)!important;">
-                                <div class="bg-primary bg-opacity-10 text-primary rounded-circle border border-primary border-opacity-10 me-3 d-flex align-items-center justify-content-center" style="width: 40px; height: 40px;">
+                                <div class="bg-primary bg-opacity-10 text-primary rounded-circle me-3 d-flex align-items-center justify-content-center" style="width: 40px; height: 40px;">
                                     <i class="bi bi-person-fill"></i>
                                 </div>
                                 <div>
-                                    <div class="fw-bold" style="color: var(--bs-body-color);">{{ $currentUser->nama }}</div>
-                                    <small class="text-secondary">Leader / Pelayan (Anda)</small>
+                                    <div class="fw-bold" style="color: var(--bs-body-color);">
+                                        {{ Auth::user()->nama ?? Auth::user()->name }} (Anda)
+                                    </div>
+                                    <small class="text-secondary">Pelayan Lapangan</small>
                                 </div>
                             </div>
+                            <input type="hidden" name="pic_id" value="{{ Auth::id() }}">
                         @endif
 
                         <div class="mt-4">
                             <label class="form-label">Anggota Komsel <span class="text-danger">*</span></label>
                             
-                            {{-- DROPDOWN ANGGOTA --}}
                             <div class="custom-dropdown" id="memberDropdown">
                                 <input type="hidden" name="member_id" id="realMemberId" required>
                                 <input type="hidden" name="nama_anggota_hidden" id="nama_anggota_hidden">
@@ -235,7 +232,7 @@
 
                 <div class="mb-5">
                     <label class="form-label">Rencana / Catatan Awal</label>
-                    <textarea name="catatan" class="form-control" rows="3" placeholder="Tuliskan topik pembahasan atau pokok doa..."></textarea>
+                    <textarea name="catatan" class="form-control" rows="3" placeholder="Topik pembahasan atau pokok doa..."></textarea>
                 </div>
 
                 <div class="d-flex justify-content-between align-items-center pt-3 border-top" style="border-color: var(--border-color)!important;">
@@ -251,119 +248,49 @@
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    // -------------------------------------------------------------------
-    // 1. INITIALIZATION & DROPDOWN LOGIC
-    // -------------------------------------------------------------------
     const memberDropdown = document.getElementById('memberDropdown');
     const pelayanDropdown = document.getElementById('pelayanDropdown');
     
-    // Helper: Trigger Click on specific option programmatically
-    function selectDropdownOption(wrapperId, value) {
-        const wrapper = document.getElementById(wrapperId);
-        if (!wrapper) return;
-        const option = wrapper.querySelector(`.dropdown-item-custom[data-value="${value}"]`);
-        if (option) option.click();
-    }
-
-    // Helper: Filter Member Options based on Komsel Array
+    // Fungsi Filter Member berdasarkan Komsel Pelayan
     function filterMembersByKomsel(komselIds) {
+        if (!memberDropdown) return;
         const options = memberDropdown.querySelectorAll('.dropdown-item-custom');
-        let visibleCount = 0;
-        
         options.forEach(opt => {
             const memberKomselId = opt.dataset.komselId;
-            // Jika komselIds kosong (belum pilih pelayan), show all or hide all?
-            // Logic: Jika pelayan dipilih, show only matching. Jika tidak, show all (or none).
-            // Mari kita buat: Jika belum pilih pelayan -> Show All.
             if (!komselIds || komselIds.length === 0 || komselIds.includes(String(memberKomselId))) {
                 opt.classList.remove('hidden');
-                visibleCount++;
+                opt.style.display = 'block';
             } else {
                 opt.classList.add('hidden');
+                opt.style.display = 'none';
             }
         });
         
-        // Reset Selection if current selected is now hidden
+        // Reset pilihan jika member yang terpilih sekarang tersembunyi
         const currentVal = document.getElementById('realMemberId').value;
         const currentOpt = memberDropdown.querySelector(`.dropdown-item-custom[data-value="${currentVal}"]`);
         if (currentOpt && currentOpt.classList.contains('hidden')) {
-             // Reset member selection text
              const triggerText = memberDropdown.querySelector('.selected-text');
              triggerText.textContent = '-- Cari nama anggota --';
              triggerText.classList.add('text-secondary');
-             triggerText.classList.remove('fw-bold', 'text-body');
              document.getElementById('realMemberId').value = '';
+             document.getElementById('nama_anggota_hidden').value = '';
         }
     }
 
-    // -------------------------------------------------------------------
-    // 2. EVENT LISTENERS: BI-DIRECTIONAL SYNC
-    // -------------------------------------------------------------------
-
-    // === Logic A: User Memilih PELAYAN ===
-    // Efek: Filter daftar anggota agar hanya menampilkan anggota komsel pelayan tsb.
     if (pelayanDropdown) {
         pelayanDropdown.addEventListener('dropdown-selected', function(e) {
-            const pelayanId = e.detail.value;
-            const pelayanName = e.detail.text;
-            // Ambil data komsels dari atribut data-komsels element yang diklik
-            // Kita perlu mencari elemen option yang baru saja diklik
-            const selectedOption = pelayanDropdown.querySelector(`.dropdown-item-custom[data-value="${pelayanId}"]`);
+            const selectedOption = pelayanDropdown.querySelector(`.dropdown-item-custom[data-value="${e.detail.value}"]`);
             let komsels = [];
-            
             if (selectedOption && selectedOption.dataset.komsels) {
                 try {
-                    komsels = JSON.parse(selectedOption.dataset.komsels);
-                    // Convert all to string for safe comparison
-                    komsels = komsels.map(String);
-                } catch (e) { console.error("Error parsing komsels JSON", e); }
+                    komsels = JSON.parse(selectedOption.dataset.komsels).map(String);
+                } catch (e) { console.error("Parse Error", e); }
             }
-
-            console.log("Pelayan Selected:", pelayanName, "Komsels:", komsels);
             filterMembersByKomsel(komsels);
         });
     }
 
-    // === Logic B: User Memilih ANGGOTA ===
-    // Efek: Cari komsel anggota -> Cari pelayan yang pegang komsel itu -> Auto-select Pelayan.
-    if (memberDropdown && pelayanDropdown) {
-        memberDropdown.addEventListener('dropdown-selected', function(e) {
-            const memberId = e.detail.value;
-            const selectedOption = memberDropdown.querySelector(`.dropdown-item-custom[data-value="${memberId}"]`);
-            const memberKomselId = String(selectedOption.dataset.komselId);
-
-            if (memberKomselId) {
-                // Cari Pelayan yang punya komselId ini di array komsels-nya
-                const pelayanOptions = pelayanDropdown.querySelectorAll('.dropdown-item-custom');
-                let foundPelayanId = null;
-
-                for (let opt of pelayanOptions) {
-                    let pKomsels = [];
-                    try {
-                        pKomsels = JSON.parse(opt.dataset.komsels).map(String);
-                    } catch (err) {}
-
-                    if (pKomsels.includes(memberKomselId)) {
-                        foundPelayanId = opt.dataset.value;
-                        break; 
-                    }
-                }
-
-                if (foundPelayanId) {
-                    // Auto-select Pelayan
-                    selectDropdownOption('pelayanDropdown', foundPelayanId);
-                } else {
-                    // Jika tidak ada leader (atau leader tidak terdaftar sebagai pelayan),
-                    // Jangan reset pelayan jika user sudah memilih manual.
-                    // Atau reset jika ingin strict. Di sini kita biarkan bebas.
-                }
-            }
-        });
-    }
-
-    // -------------------------------------------------------------------
-    // 3. CUSTOM DROPDOWN CORE (REUSABLE)
-    // -------------------------------------------------------------------
     function initDropdown(wrapperId) {
         const wrapper = document.getElementById(wrapperId);
         if(!wrapper) return;
@@ -375,69 +302,57 @@ document.addEventListener('DOMContentLoaded', function() {
         const displaySpan = wrapper.querySelector('.selected-text');
         const options = wrapper.querySelectorAll('.dropdown-item-custom');
 
-        // Toggle Menu
         trigger.addEventListener('click', (e) => {
             e.stopPropagation();
-            document.querySelectorAll('.dropdown-menu-custom').forEach(m => {
-                if(m !== menu) m.classList.remove('show');
-            });
+            document.querySelectorAll('.dropdown-menu-custom').forEach(m => { if(m !== menu) m.classList.remove('show'); });
             menu.classList.toggle('show');
-            if(menu.classList.contains('show')) setTimeout(() => searchInput.focus(), 100);
+            if(menu.classList.contains('show')) setTimeout(() => searchInput.focus(), 50);
         });
 
-        // Selection Logic
         options.forEach(item => {
-            item.addEventListener('click', () => {
-                const val = item.dataset.value;
-                const txt = item.dataset.text;
-                
-                hiddenInput.value = val;
-                
-                // Sync Hidden Name for Member
+            item.addEventListener('click', (e) => {
+                e.stopPropagation();
+                hiddenInput.value = item.dataset.value;
                 if(hiddenInput.id === 'realMemberId') {
-                    const nameHidden = document.getElementById('nama_anggota_hidden');
-                    if(nameHidden) nameHidden.value = txt;
+                    document.getElementById('nama_anggota_hidden').value = item.dataset.text;
                 }
-
-                displaySpan.textContent = txt;
+                displaySpan.textContent = item.dataset.text;
                 displaySpan.classList.remove('text-secondary');
                 displaySpan.classList.add('fw-bold');
                 displaySpan.style.color = 'var(--bs-body-color)';
-
                 options.forEach(o => o.classList.remove('selected'));
                 item.classList.add('selected');
-
                 menu.classList.remove('show');
                 searchInput.value = '';
-                // Reset filter visual (show all items internally, actual visibility controlled by logic)
-                options.forEach(i => i.style.display = ''); 
-
-                // Dispatch Custom Event for Sync Logic
-                const event = new CustomEvent('dropdown-selected', { detail: { value: val, text: txt } });
-                wrapper.dispatchEvent(event);
+                options.forEach(i => { if(!i.classList.contains('hidden')) i.style.display = 'block'; });
+                wrapper.dispatchEvent(new CustomEvent('dropdown-selected', { detail: { value: item.dataset.value, text: item.dataset.text } }));
             });
         });
 
-        // Search Filter
         searchInput.addEventListener('input', (e) => {
             const term = e.target.value.toLowerCase();
             options.forEach(item => {
-                // Skip logic if item is already hidden by external filter (e.g. by Pelayan selection)
                 if (item.classList.contains('hidden')) return; 
-
-                const text = item.dataset.text.toLowerCase();
-                item.style.display = text.includes(term) ? 'block' : 'none';
+                item.style.display = item.dataset.text.toLowerCase().includes(term) ? 'block' : 'none';
             });
         });
 
-        // Close Outside
-        document.addEventListener('click', (e) => {
-            if(!wrapper.contains(e.target)) menu.classList.remove('show');
-        });
+        document.addEventListener('click', (e) => { if(!wrapper.contains(e.target)) menu.classList.remove('show'); });
     }
 
     initDropdown('memberDropdown');
     initDropdown('pelayanDropdown');
+
+    // --- [TAMBAHAN: AUTO-SELECT DARI PARAMETER URL] ---
+    const urlParams = new URLSearchParams(window.location.search);
+    const prefillMemberId = urlParams.get('member_id');
+    if (prefillMemberId && memberDropdown) {
+        const optionToSelect = memberDropdown.querySelector(`.dropdown-item-custom[data-value="${prefillMemberId}"]`);
+        if (optionToSelect) {
+            setTimeout(() => optionToSelect.click(), 100);
+        }
+    }
+    // --------------------------------------------------
 });
 </script>
 @endpush

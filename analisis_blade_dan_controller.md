@@ -11,7 +11,7 @@ Dokumen ini memberikan rincian tentang setiap file view Blade, hubungannya denga
 Ini adalah file layout induk yang menjadi kerangka untuk hampir semua halaman setelah pengguna login.
 
 *   **Struktur:**
-    *   Mendefinisikan `<html>`, `<head>`, dan `<body>` utama.
+    *   Mendefinisikan `<html>`, `<head><meta charset="utf-8">`, dan `<body>` utama.
     *   Menggunakan `@yield('konten')` untuk menyisipkan konten dari view anak.
     *   Memiliki sidebar navigasi untuk desktop dan mobile (Offcanvas).
     *   Memiliki header/navbar atas yang berisi judul halaman dinamis (`$title`) dan dropdown profil pengguna.

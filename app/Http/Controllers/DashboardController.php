@@ -90,7 +90,7 @@ class DashboardController extends Controller
 
     // =========================================================================
     // 1. DASHBOARD KOORDINATOR (MONITORING & EVALUASI)
-    // =========================================================================
+        // =========================================================================
     private function dashboardKordinator()
     {
         // Ambil Data Global dari Cache API
@@ -103,6 +103,12 @@ class DashboardController extends Controller
                 $roles = $item['roles'] ?? [];
                 if(is_string($roles)) $roles = json_decode($roles, true) ?? [];
                 $item['roles_lower'] = array_map('strtolower', $roles);
+    
+                // Tambahan untuk audit: normalisasi komsel_ids
+                $kId = $item['komsels'] ?? [];
+                if (is_string($kId)) $kId = json_decode($kId, true) ?? [];
+                $item['komsel_ids'] = array_map('intval', (array)$kId);
+    
                 return (object)$item;
             });
         
@@ -113,7 +119,7 @@ class DashboardController extends Controller
                 if(empty($item['nama'])) $item['nama'] = $item['nama_time'] ?? 'Komsel';
                 return (object)$item;
             });
-
+    
         // Statistik Utama
         $totalKomsel = $allKomsels->count();
         $totalJemaat = $allJemaat->count();
@@ -125,32 +131,28 @@ class DashboardController extends Controller
             if (is_string($k)) $k = json_decode($k, true);
             return !empty($k) && !$isSuperAdmin; 
         })->count();
-
+    
         // Data Monitoring Komsel (Tabel Detail)
         $monitoringData = $allKomsels->map(function($komsel) use ($allJemaat, $allLeaders) {
             $kId = is_array($komsel) ? $komsel['id'] : $komsel->id;
             $kName = is_array($komsel) ? $komsel['nama'] : $komsel->nama;
-
+    
             // --- LOGIKA PENCARIAN LEADER ---
-            // 1. Cari semua user yang punya akses ke komsel ini
             $assignedUsers = $allLeaders->filter(function($l) use ($kId) {
                 $k = is_array($l) ? ($l['komsels'] ?? []) : ($l->komsels ?? []);
                 if (is_string($k)) $k = json_decode($k, true);
                 return is_array($k) && in_array($kId, $k);
             });
-
-            // 2. Filter: Cari yang BUKAN Super Admin (Real Leader)
+    
             $realLeader = $assignedUsers->first(function($u) {
                 return !in_array('super_admin', $u->roles_lower);
             });
-
+    
             $finalLeader = $realLeader ?? $assignedUsers->first();
             $leaderName = $finalLeader ? ($finalLeader->nama ?? $finalLeader->name ?? 'Belum Ada Leader') : 'Kosong';
             
-            // Hitung Anggota
             $memberCount = $allJemaat->where('komsel_id', $kId)->count();
-
-            // Hitung Rata-rata Kehadiran (4 Minggu Terakhir)
+    
             $schedules = Schedule::where('komsel_id', $kId)
                 ->where('status', 'Selesai')
                 ->where('created_at', '>=', now()->subWeeks(4))
@@ -159,11 +161,10 @@ class DashboardController extends Controller
             
             $totalHadir = $schedules->sum(fn($s) => $s->attendances_count + $s->guest_attendances_count);
             $avgHadir = $schedules->count() > 0 ? round($totalHadir / $schedules->count()) : 0;
-
-            // Persentase Kehadiran (Target: 80% anggota aktif)
+    
             $target = $memberCount * 0.8;
             $rate = ($target > 0) ? min(100, round(($avgHadir / $memberCount) * 100)) : 0;
-
+    
             return (object) [
                 'id' => $kId,
                 'nama' => $kName,
@@ -174,29 +175,95 @@ class DashboardController extends Controller
                 'rate' => $rate
             ];
         })->sortByDesc('rate')->values();
-
+    
+        // --- TAMBAHAN: DATA TAMU GLOBAL ---
+        $daftarTamu = GuestAttendance::with(['schedule'])
+            ->latest()
+            ->limit(10)
+            ->get()
+            ->map(function($tamu) use ($allKomsels, $allLeaders) {
+                $sch = $tamu->schedule;
+                $kId = $sch ? $sch->komsel_id : null;
+                $komsel = $allKomsels->firstWhere('id', $kId);
+                
+                // Ambil info leader dari schedule (pelayan yang input)
+                $pelayan = $allLeaders->firstWhere('id', $sch->leader_id ?? null);
+    
+                return (object) [
+                    'nama' => $tamu->name,
+                    'nama_komsel' => $komsel->nama ?? 'Komsel Tidak Terdata',
+                    'nama_pelayan' => $pelayan->nama ?? 'Sistem/Unknown',
+                    'tanggal_masuk' => $sch->created_at ?? $tamu->created_at,
+                    'lokasi' => $sch->location ?? 'Lokasi tidak diinput'
+                ];
+            });
+    
+        // --- FITUR BARU: LOGIC AUDIT ULTAH VS KUNJUNGAN (DARI GEMBALA) ---
+        $currentMonth = now()->month;
+        $komselMap = $allKomsels->pluck('nama', 'id');
+        
+        $allVisitsThisMonth = \App\Models\Kunjungan::with('pic')
+            ->whereMonth('tanggal', $currentMonth)
+            ->whereYear('tanggal', now()->year)
+            ->get();
+    
+        $birthdayAudit = $allJemaat->filter(function($j) use ($currentMonth) {
+            $item = (array)$j;
+            return isset($item['tgl_lahir']) && \Carbon\Carbon::parse($item['tgl_lahir'])->month === $currentMonth;
+        })->map(function($j) use ($allVisitsThisMonth, $komselMap, $allLeaders) {
+            $j = (array)$j;
+            $tglUltah = \Carbon\Carbon::parse($j['tgl_lahir']);
+            $komselId = (int)($j['komsel_id'] ?? 0);
+    
+            $visit = $allVisitsThisMonth->where('member_id', $j['id'])
+                ->filter(function($v) use ($tglUltah) {
+                    return $v->tanggal->day === $tglUltah->day && $v->tanggal->month === $tglUltah->month;
+                })->first();
+    
+            // Mencari target leader untuk komsel jemaat tersebut
+            $targetLeader = $allLeaders->filter(function($s) use ($komselId) {
+                return in_array($komselId, $s->komsel_ids) && 
+                       in_array('leaders', $s->roles_lower) && 
+                       !in_array('super_admin', $s->roles_lower);
+            })->first() ?: $allLeaders->filter(function($s) use ($komselId) {
+                return in_array($komselId, $s->komsel_ids) && in_array('leaders', $s->roles_lower);
+            })->first();
+    
+            return (object)[
+                'id' => $j['id'],
+                'nama' => $j['nama'] ?? $j['name'] ?? 'Tanpa Nama',
+                'tgl_lahir' => $tglUltah->format('d M'),
+                'komsel' => $komselMap[$komselId] ?? 'Umum',
+                'is_visited' => $visit ? true : false,
+                'visit_status' => $visit->status ?? 'Belum Dilayani',
+                'pelayan' => $visit ? ($visit->pic->name ?? 'System') : ($targetLeader->nama ?? '-'),
+                'catatan' => $visit->catatan ?? '-',
+            ];
+        })->sortBy('tgl_lahir')->values();
+    
         // Oikos Stats (Global)
         $oikosStats = OikosVisit::selectRaw("
             count(*) as total,
             sum(case when status = 'Selesai' then 1 else 0 end) as selesai,
             sum(case when status IN ('Direncanakan', 'Berlangsung', 'Diproses') then 1 else 0 end) as proses
         ")->first();
-
-        // Chart Data (Global Trend)
+    
         $chartData = $this->getAttendanceChartData(Schedule::query());
-
+    
         return view('dashboard.kordinator', compact(
             'totalKomsel', 'totalJemaat', 'activeLeadersCount', 
-            'monitoringData', 'oikosStats'
+            'monitoringData', 'oikosStats', 'daftarTamu', 'birthdayAudit'
         ) + $chartData);
     }
-
     // =========================================================================
     // 2. DASHBOARD GEMBALA (STRUKTUR & GLOBAL OVERVIEW)
     // =========================================================================
+/**
+     * DASHBOARD GEMBALA (STRUKTUR & GLOBAL OVERVIEW)
+     */
     private function dashboardGembala()
     {
-        // Ambil SEMUA Data Pengurus
+        // 1. Ambil SEMUA Data Pengurus
         $allStaff = collect(Cache::remember(self::CACHE_KEY['leader_list'], self::CACHE_TTL, function () {
             return $this->apiService->getAllLeaders() ?: [];
         }))->map(function($item) {
@@ -204,43 +271,87 @@ class DashboardController extends Controller
             $roles = $item['roles'] ?? [];
             if (is_string($roles)) $roles = json_decode($roles, true) ?? [];
             $item['roles_lower'] = array_map('strtolower', $roles);
+            
+            $kId = $item['komsels'] ?? [];
+            if (is_string($kId)) $kId = json_decode($kId, true) ?? [];
+            $item['komsel_ids'] = array_map('intval', (array)$kId);
+            
             return (object) $item;
         });
 
-        // Identifikasi Koordinator
-        $coordinator = $allStaff->first(function($u) {
-            $r = $u->roles_lower;
-            return in_array('super_admin', $r) && in_array('panel_user', $r) && in_array('leaders', $r);
-        });
+        // 2. Identifikasi Koordinator & Gembala
+        $coordinator = $allStaff->first(fn($u) => in_array('super_admin', $u->roles_lower) && in_array('leaders', $u->roles_lower));
         $coordinatorId = $coordinator ? $coordinator->id : null;
+        $gembala = $allStaff->first(fn($u) => in_array('super_admin', $u->roles_lower) && $u->id !== $coordinatorId);
 
-        // Identifikasi Gembala
-        $gembala = $allStaff->first(function($u) use ($coordinatorId) {
-            $r = $u->roles_lower;
-            return in_array('super_admin', $r) && $u->id !== $coordinatorId;
-        });
-
-        // Filter List (Exclude Koordinator dari Leader list)
         $leaders = $allStaff->filter(fn($u) => in_array('leaders', $u->roles_lower) && $u->id !== $coordinatorId)->sortBy('nama')->values();
         $partners = $allStaff->filter(fn($u) => in_array('partners', $u->roles_lower))->sortBy('nama')->values();
         $otr = $allStaff->filter(fn($u) => in_array('orang tua rohani', $u->roles_lower))->sortBy('nama')->values();
 
-        // Statistik
+        // 3. Ambil Data Komsel
+        $komselsRaw = Cache::remember(self::CACHE_KEY['komsel_map'], self::CACHE_TTL, fn() => $this->apiService->getAllKomsels() ?: []);
+        $komselsCollection = collect($komselsRaw);
+        $totalKomsel = $komselsCollection->count();
+        $komselMap = $komselsCollection->mapWithKeys(function ($item) {
+            $item = (array)$item;
+            return [$item['id'] => $item['nama'] ?? $item['nama_time'] ?? 'Komsel'];
+        });
+
         $totalJemaat = $this->calculateTotalJiwa();
-        $totalKomsel = collect(Cache::get(self::CACHE_KEY['komsel_map']))->count();
         $totalLeaders = $leaders->count();
+        $oikosStats = OikosVisit::selectRaw("count(*) as total, sum(case when status = 'Selesai' then 1 else 0 end) as berhasil, sum(case when status = 'Gagal' then 1 else 0 end) as gagal, sum(case when status IN ('Direncanakan', 'Berlangsung', 'Diproses', 'Revisi') then 1 else 0 end) as proses")->first();
 
-        $oikosStats = OikosVisit::selectRaw("
-            count(*) as total,
-            sum(case when status = 'Selesai' then 1 else 0 end) as berhasil,
-            sum(case when status = 'Gagal' then 1 else 0 end) as gagal,
-            sum(case when status IN ('Direncanakan', 'Berlangsung', 'Diproses', 'Revisi') then 1 else 0 end) as proses
-        ")->first();
+        // 4. LOGIC AUDIT ULTAH VS KUNJUNGAN
+        $currentMonth = now()->month;
+        $jemaatList = collect(Cache::get(self::CACHE_KEY['jemaat_list'], []));
+        
+        $allVisitsThisMonth = \App\Models\Kunjungan::with('pic')
+            ->whereMonth('tanggal', $currentMonth)
+            ->whereYear('tanggal', now()->year)
+            ->get();
 
-        return view('dashboard.gembala', compact(
-            'coordinator', 'gembala', 'leaders', 'partners', 'otr',
-            'totalJemaat', 'totalKomsel', 'totalLeaders', 'oikosStats'
-        ));
+        $birthdayAudit = $jemaatList->filter(function($j) use ($currentMonth) {
+            $item = (array)$j;
+            return isset($item['tgl_lahir']) && \Carbon\Carbon::parse($item['tgl_lahir'])->month === $currentMonth;
+        })->map(function($j) use ($allVisitsThisMonth, $komselMap, $allStaff) {
+            $j = (array)$j;
+            $tglUltah = \Carbon\Carbon::parse($j['tgl_lahir']);
+            $komselId = (int)($j['komsel_id'] ?? 0);
+
+            $visit = $allVisitsThisMonth->where('member_id', $j['id'])
+                ->filter(function($v) use ($tglUltah) {
+                    return $v->tanggal->day === $tglUltah->day && $v->tanggal->month === $tglUltah->month;
+                })->first();
+
+            // --- PENCARIAN LEADER BERLAPIS ---
+            // 1. Cari Leader Murni dulu (Bukan Super Admin)
+            $targetLeader = $allStaff->filter(function($s) use ($komselId) {
+                return in_array($komselId, $s->komsel_ids) && 
+                       in_array('leaders', $s->roles_lower) && 
+                       !in_array('super_admin', $s->roles_lower);
+            })->first();
+
+            // 2. Fallback: Jika gak ada Leader Murni, baru cari Super Admin yang jadi Leader komsel itu
+            if (!$targetLeader) {
+                $targetLeader = $allStaff->filter(function($s) use ($komselId) {
+                    return in_array($komselId, $s->komsel_ids) && 
+                           in_array('leaders', $s->roles_lower);
+                })->first();
+            }
+
+            return (object)[
+                'id' => $j['id'],
+                'nama' => $j['nama'] ?? $j['name'] ?? 'Tanpa Nama',
+                'tgl_lahir' => $tglUltah->format('d M'),
+                'komsel' => $komselMap[$komselId] ?? 'Umum',
+                'is_visited' => $visit ? true : false,
+                'visit_status' => $visit->status ?? 'Belum Dilayani',
+                'pelayan' => $visit ? ($visit->pic->name ?? 'System') : ($targetLeader->nama ?? '-'),
+                'catatan' => $visit->catatan ?? '-',
+            ];
+        })->sortBy('tgl_lahir')->values();
+
+        return view('dashboard.gembala', compact('coordinator', 'gembala', 'leaders', 'partners', 'otr', 'totalJemaat', 'totalKomsel', 'totalLeaders', 'oikosStats', 'birthdayAudit'));
     }
 
     // =========================================================================
@@ -248,11 +359,17 @@ class DashboardController extends Controller
     // =========================================================================
     private function dashboardLeader(Request $request, $currentUserId)
     {
-        $leaderKomselIds = $request->session()->get('user_komsel_ids', []);
+        // HENOCH PROTOCOL: Paksa integer ID komsel dari session agar filter akurat
+        $leaderKomselIds = array_map('intval', (array)$request->session()->get('user_komsel_ids', []));
         
-        // 1. Data Jemaat
+        // 1. Data Jemaat (Normalisasi komsel_id ke integer karena Raw Json campur string/int)
         $jemaatList = collect(Cache::remember(self::CACHE_KEY['jemaat_list'], self::CACHE_TTL, fn() => $this->apiService->getAllJemaat() ?: []))
-            ->map(fn($item) => (object)$item);
+            ->map(function($item) {
+                $obj = (object)(array)$item;
+                // Komsel ID sering berbentuk string atau null
+                $obj->komsel_id = $obj->komsel_id ? (int)$obj->komsel_id : null; 
+                return $obj;
+            });
         
         // 2. Data Komsel (Normalisasi Nama)
         $komselMap = collect(Cache::remember(self::CACHE_KEY['komsel_map'], self::CACHE_TTL, fn() => $this->apiService->getAllKomsels() ?: []))
@@ -290,23 +407,24 @@ class DashboardController extends Controller
             $s->komsel_name = $komselMap[$s->komsel_id]['nama'] ?? 'Komsel';
         }
 
-        // 6. [FIXED] Fitur Ulang Tahun Bulan Ini (Dengan ID untuk Link)
+        // 6. [FIXED] Fitur Ulang Tahun (Filter jemaat khusus di komsels Partners/OTR/Leaders)
         $currentMonth = now()->month;
         $birthdayMembers = $jemaatList->filter(function($j) use ($currentMonth, $leaderKomselIds) {
-            if(empty($j->tgl_lahir) || !in_array($j->komsel_id, $leaderKomselIds)) return false;
+            if(empty($j->tgl_lahir) || !in_array((int)$j->komsel_id, $leaderKomselIds)) return false;
             try {
                 return Carbon::parse($j->tgl_lahir)->month === $currentMonth;
             } catch (\Exception $e) { return false; }
         })->map(function($j) use ($komselMap) {
              $dob = Carbon::parse($j->tgl_lahir);
+             $name = $j->nama ?? $j->name ?? 'Tanpa Nama';
              return (object)[
-                 'id' => $j->id, // PENTING: Untuk link ke create kunjungan
-                 'nama' => $j->nama, 
+                 'id' => $j->id,
+                 'nama' => $name, 
                  'tgl_lahir' => $dob->format('d M Y'),
                  'hari_ultah' => $dob->format('d'), 
                  'umur' => $dob->age,
                  'komsel_nama' => $komselMap[$j->komsel_id]['nama'] ?? '-',
-                 'avatar_initial' => substr($j->nama, 0, 1)
+                 'avatar_initial' => substr($name, 0, 1)
              ];
         })->sortBy('hari_ultah')->values();
 
@@ -338,13 +456,14 @@ class DashboardController extends Controller
     // =========================================================================
     private function dashboardJemaat($userId)
     {
-        $jemaatList = collect(Cache::remember(self::CACHE_KEY['jemaat_list'], self::CACHE_TTL, fn() => $this->apiService->getAllJemaat() ?: []));
+        $jemaatList = collect(Cache::remember(self::CACHE_KEY['jemaat_list'], self::CACHE_TTL, fn() => $this->apiService->getAllJemaat() ?: []))
+            ->map(fn($item) => (object)(array)$item);
         
         $myData = $jemaatList->firstWhere('id', $userId);
         $myKomsel = null; $myLeader = null; $nextSchedule = null;
 
-        if ($myData && !empty($myData['komsel_id'])) {
-            $komselId = $myData['komsel_id'];
+        if ($myData && !empty($myData->komsel_id)) {
+            $komselId = (int)$myData->komsel_id;
             
             $komselsMap = collect(Cache::remember(self::CACHE_KEY['komsel_map'], self::CACHE_TTL, fn() => $this->apiService->getAllKomsels() ?: []))
                 ->map(fn($item) => (object)$item)->keyBy('id');
@@ -353,12 +472,14 @@ class DashboardController extends Controller
 
             $leadersList = collect(Cache::remember(self::CACHE_KEY['leader_list'], self::CACHE_TTL, fn() => $this->apiService->getAllLeaders() ?: []));
             
-            $myLeader = $leadersList->first(function($leader) use ($komselId) {
-                $leader = (object)$leader;
-                $k = $leader->komsels ?? [];
-                if(is_string($k)) $k = json_decode($k, true);
-                return is_array($k) && in_array($komselId, $k);
+            $myLeaderData = $leadersList->first(function($leader) use ($komselId) {
+                $lArr = (array)$leader;
+                $ks = $lArr['komsels'] ?? [];
+                if(is_string($ks)) $ks = json_decode($ks, true);
+                return is_array($ks) && in_array($komselId, array_map('intval', $ks));
             });
+
+            if ($myLeaderData) $myLeader = (object)(array)$myLeaderData;
 
             $nextSchedule = Schedule::where('komsel_id', $komselId)
                 ->whereIn('status', ['Menunggu', 'Berlangsung'])
@@ -402,8 +523,6 @@ class DashboardController extends Controller
 
     // --- ADMIN ACTIONS ---
     public function komselAktif(Request $request) { 
-        // Method ini sebenarnya redundant karena logicnya sama dengan Dashboard Koordinator
-        // Tapi biarkan saja jika route masih memakainya
         return $this->dashboardKordinator(); 
     }
     public function appointCoordinator(Request $request) { return back(); }

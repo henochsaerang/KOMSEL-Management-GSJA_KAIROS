@@ -4,9 +4,9 @@
 
 @push('styles')
 <style>
-    /* === WELCOME & KPI CARDS (Sama dengan Gembala/Leader) === */
+    /* === WELCOME & KPI CARDS === */
     .welcome-card {
-        background: linear-gradient(135deg, #0ea5e9, #2563eb); /* Biru Khas Koordinator */
+        background: linear-gradient(135deg, #0ea5e9, #2563eb);
         color: white; border: none; border-radius: 1rem; overflow: hidden; position: relative;
         box-shadow: 0 10px 15px -3px rgba(14, 165, 233, 0.3);
     }
@@ -47,6 +47,51 @@
     
     .text-adaptive { color: var(--bs-body-color); }
     .text-muted-adaptive { color: var(--text-secondary); }
+
+    /* === ACCORDION STYLES === */
+    .collapsible-header { cursor: pointer; transition: background 0.3s; }
+    .collapsible-header:hover { background-color: var(--hover-bg); }
+    .rotate-icon { transition: transform 0.3s ease; }
+    .collapsed .rotate-icon { transform: rotate(-90deg); }
+    
+    /* === TABLE AUDIT STYLES (FROM GEMBALA) === */
+    .table-audit-wrapper {
+        border: 1px solid var(--border-color);
+        border-radius: 16px; 
+        overflow: hidden;
+        background-color: var(--element-bg);
+    }
+    .table-audit { width: 100%; margin-bottom: 0; border-collapse: collapse; }
+    .table-audit th, .table-audit td { 
+        border: 1px solid var(--border-color) !important; 
+        padding: 12px 15px;
+    }
+    .table-audit thead th { 
+        background-color: var(--element-bg-subtle); 
+        font-size: 0.7rem; color: var(--text-secondary);
+        text-transform: uppercase; letter-spacing: 0.5px;
+    }
+    .accordion-item {
+        background-color: var(--element-bg);
+        border: 1px solid var(--border-color) !important;
+        border-radius: 16px !important;
+        overflow: hidden;
+        margin-bottom: 1rem;
+    }
+    
+    .scrollable-table-container {
+    max-height: 450px; /* Atur tinggi maksimal sesuai kebutuhan */
+    overflow-y: auto;
+    position: relative;
+    }
+    
+    /* Biar header tabel tetap kelihatan pas di-scroll (Sticky Header) */
+    .scrollable-table-container thead th {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background-color: var(--element-bg-subtle) !important;
+    }     
 </style>
 @endpush
 
@@ -155,62 +200,173 @@
         </div>
     </div>
 
-    {{-- 5. TABEL MONITORING KOMSEL --}}
+    {{-- NEW: MONITORING ULTAH & LAYANAN (SAME AS GEMBALA) --}}
+    <h5 class="fw-bold text-adaptive mb-4 mt-5"><i class="bi bi-gift-fill me-2 text-danger"></i>Monitoring Ultah & Layanan Bulan Ini</h5>
+
+    @php
+        $currentDay = now()->day;
+        $currentWeek = ceil($currentDay / 7);
+        if($currentWeek > 4) $currentWeek = 4;
+    @endphp
+
+    <div class="accordion mb-4" id="accAudit">
+        @for($m = 1; $m <= 4; $m++)
+            @php
+                $sD = ($m - 1) * 7 + 1; $eD = $m * 7; if($m == 4) $eD = 31;
+                $list = $birthdayAudit->filter(fn($j) => \Carbon\Carbon::parse($j->tgl_lahir)->day >= $sD && \Carbon\Carbon::parse($j->tgl_lahir)->day <= $eD);
+                $isOpen = ($m == $currentWeek) ? 'show' : '';
+                $isCollapsed = ($m == $currentWeek) ? '' : 'collapsed';
+            @endphp
+            <div class="accordion-item shadow-sm border-0">
+                <h2 class="accordion-header">
+                    <button class="accordion-button {{ $isCollapsed }} fw-bold py-3" type="button" data-bs-toggle="collapse" data-bs-target="#week{{ $m }}">
+                        Minggu Ke-{{ $m }} @if($m == $currentWeek) <span class="badge bg-primary ms-2">Minggu Berjalan</span> @endif
+                        <span class="ms-auto me-3 badge bg-secondary bg-opacity-10 text-secondary border small">{{ $list->count() }} Jemaat</span>
+                    </button>
+                </h2>
+                <div id="week{{ $m }}" class="accordion-collapse collapse {{ $isOpen }}" data-bs-parent="#accAudit">
+                    <div class="accordion-body p-3">
+                        <div class="table-audit-wrapper">
+                            <table class="table table-audit align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Jemaat</th>
+                                        <th>Komsel</th>
+                                        <th class="text-center">Status</th>
+                                        <th>Pelayan (PIC)</th>
+                                        <th class="text-center">Detail</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @forelse($list as $it)
+                                    <tr>
+                                        <td class="fw-bold text-adaptive">{{ $it->nama }}<div class="text-danger small">{{ $it->tgl_lahir }}</div></td>
+                                        <td class="small text-adaptive">{{ $it->komsel }}</td>
+                                        <td class="text-center">
+                                            @if($it->visit_status == 'Selesai') <span class="badge bg-success rounded-pill px-3 py-2">SUDAH DILAYANI</span>
+                                            @elseif($it->visit_status == 'Terjadwal' || $it->visit_status == 'Diproses') <span class="badge bg-warning text-dark rounded-pill px-3 py-2">PROSES</span>
+                                            @else <span class="badge bg-danger rounded-pill px-3 py-2">BELUM/TIDAK</span> @endif
+                                        </td>
+                                        <td class="small fw-medium text-adaptive">{{ $it->pelayan }}</td>
+                                        <td class="text-center">@if($it->is_visited) <button class="btn btn-sm btn-light border" onclick="alert('Catatan: {{ $it->catatan }}')"><i class="bi bi-eye"></i></button> @else <i class="bi bi-dash-circle opacity-25"></i> @endif</td>
+                                    </tr>
+                                    @empty
+                                    <tr><td colspan="5" class="text-center py-4 text-muted small">Data kosong.</td></tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endfor
+    </div>
+    
+    {{-- 5. DROPDOWN TABEL MONITORING KOMSEL --}}
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card border-0 shadow-sm overflow-hidden" style="background-color: var(--element-bg);">
+                <div class="card-header bg-transparent border-bottom py-3 d-flex justify-content-between align-items-center collapsible-header collapsed" 
+                     data-bs-toggle="collapse" data-bs-target="#collapseMonitoring" aria-expanded="false">
+                    <h6 class="fw-bold text-adaptive mb-0">
+                        <i class="bi bi-activity text-success me-2"></i>Monitoring Kesehatan Komsel
+                    </h6>
+                    <div class="d-flex align-items-center">
+                        <button class="btn btn-sm btn-light border me-3 d-none d-md-inline-block"><i class="bi bi-download me-1"></i> Export</button>
+                        <i class="bi bi-chevron-down rotate-icon"></i>
+                    </div>
+                </div>
+                <div id="collapseMonitoring" class="collapse">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0 table-monitoring">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4">Nama Komsel</th>
+                                    <th>Leader</th>
+                                    <th class="text-center">Anggota</th>
+                                    <th class="text-center">Rata2 Hadir</th>
+                                    <th style="width: 25%;">Kesehatan</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($monitoringData as $data)
+                                <tr>
+                                    <td class="ps-4 fw-bold text-adaptive">{{ $data->nama }}</td>
+                                    <td class="text-secondary small">
+                                        <div class="d-flex align-items-center">
+                                            <div class="avatar-initials-sm bg-secondary me-2">{{ $data->leader_initial }}</div>
+                                            {{ $data->leader }}
+                                        </div>
+                                    </td>
+                                    <td class="text-center text-adaptive">{{ $data->members }}</td>
+                                    <td class="text-center fw-bold text-adaptive">{{ $data->avg_attendance }}</td>
+                                    <td>
+                                        <div class="d-flex align-items-center">
+                                            <div class="progress flex-grow-1 progress-thin me-3">
+                                                @php 
+                                                    $color = 'bg-success';
+                                                    if($data->rate < 50) $color = 'bg-danger';
+                                                    elseif($data->rate < 75) $color = 'bg-warning';
+                                                @endphp
+                                                <div class="progress-bar {{ $color }}" role="progressbar" style="width: {{ $data->rate }}%"></div>
+                                            </div>
+                                            <span class="small fw-bold {{ str_replace('bg-', 'text-', $color) }}">{{ $data->rate }}%</span>
+                                        </div>
+                                    </td>
+                                    <td class="text-end pe-4">
+                                        <a href="#" class="btn btn-sm btn-light rounded-circle"><i class="bi bi-chevron-right"></i></a>
+                                    </td>
+                                </tr>
+                                @empty
+                                <tr><td colspan="6" class="text-center py-4 text-muted small">Belum ada data.</td></tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- 6. DROPDOWN TABEL DAFTAR TAMU MASUK --}}
     <div class="row mt-4 mb-5">
         <div class="col-12">
-            <div class="card border-0 shadow-sm" style="background-color: var(--element-bg);">
-                <div class="card-header bg-transparent border-bottom py-3 d-flex justify-content-between align-items-center">
-                    <h6 class="fw-bold text-adaptive mb-0">Monitoring Kesehatan Komsel</h6>
-                    <button class="btn btn-sm btn-light border"><i class="bi bi-download me-1"></i> Export</button>
+            <div class="card border-0 shadow-sm overflow-hidden" style="background-color: var(--element-bg);">
+                <div class="card-header bg-transparent border-bottom py-3 d-flex justify-content-between align-items-center collapsible-header collapsed" 
+                     data-bs-toggle="collapse" data-bs-target="#collapseTamu" aria-expanded="false">
+                    <h6 class="fw-bold text-adaptive mb-0">
+                        <i class="bi bi-people text-primary me-2"></i>Daftar Tamu Masuk (Seluruh Komsel)
+                    </h6>
+                    <i class="bi bi-chevron-down rotate-icon"></i>
                 </div>
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0 table-monitoring">
-                        <thead>
-                            <tr>
-                                <th class="ps-4">Nama Komsel</th>
-                                <th>Leader</th>
-                                <th class="text-center">Anggota</th>
-                                <th class="text-center">Rata2 Hadir</th>
-                                <th style="width: 25%;">Kesehatan (Attendance Rate)</th>
-                                <th></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @forelse($monitoringData as $data)
-                            <tr>
-                                <td class="ps-4 fw-bold text-adaptive">{{ $data->nama }}</td>
-                                <td class="text-secondary small">
-                                    <div class="d-flex align-items-center">
-                                        <div class="avatar-initials-sm bg-secondary me-2">{{ $data->leader_initial }}</div>
-                                        {{ $data->leader }}
-                                    </div>
-                                </td>
-                                <td class="text-center text-adaptive">{{ $data->members }}</td>
-                                <td class="text-center fw-bold text-adaptive">{{ $data->avg_attendance }}</td>
-                                <td>
-                                    <div class="d-flex align-items-center">
-                                        <div class="progress flex-grow-1 progress-thin me-3">
-                                            @php 
-                                                $color = 'bg-success';
-                                                if($data->rate < 50) $color = 'bg-danger';
-                                                elseif($data->rate < 75) $color = 'bg-warning';
-                                            @endphp
-                                            <div class="progress-bar {{ $color }}" role="progressbar" style="width: {{ $data->rate }}%"></div>
-                                        </div>
-                                        <span class="small fw-bold {{ str_replace('bg-', 'text-', $color) }}">{{ $data->rate }}%</span>
-                                    </div>
-                                </td>
-                                <td class="text-end pe-4">
-                                    <a href="#" class="btn btn-sm btn-light rounded-circle"><i class="bi bi-chevron-right"></i></a>
-                                </td>
-                            </tr>
-                            @empty
-                            <tr>
-                                <td colspan="6" class="text-center py-4 text-muted small">Belum ada data komsel.</td>
-                            </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
+                <div id="collapseTamu" class="collapse">
+                    <div class="scrollable-table-container"> 
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0 table-monitoring">
+                                <thead>
+                                    <tr>
+                                        <th class="ps-4">Nama Tamu</th>
+                                        <th>Komsel</th>
+                                        <th>Lokasi Ibadah</th>
+                                        <th class="text-center">Tanggal Masuk</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @forelse($daftarTamu as $tamu)
+                                    <tr>
+                                        <td class="ps-4 fw-bold text-adaptive">{{ $tamu->nama }}</td>
+                                        <td><span class="badge bg-primary bg-opacity-10 text-primary">{{ $tamu->nama_komsel }}</span></td>
+                                        <td class="small"><i class="bi bi-geo-alt-fill text-danger me-1"></i>{{ Str::limit($tamu->lokasi, 30) }}</td>
+                                        <td class="text-center text-muted small">{{ \Carbon\Carbon::parse($tamu->tanggal_masuk)->format('d/m/Y') }}</td>
+                                    </tr>
+                                    @empty
+                                    <tr><td colspan="5" class="text-center py-4 text-muted small">Belum ada tamu.</td></tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

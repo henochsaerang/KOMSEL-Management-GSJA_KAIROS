@@ -212,33 +212,53 @@ class OikosController extends Controller
     {
         $user = Auth::user();
         
-        $jemaatList = Cache::remember(self::CACHE_KEY['jemaat_map'], self::CACHE_TTL, fn() => 
-            collect($this->apiService->getAllJemaat())->filter()->keyBy('id')
-        );
-        $pelayanListForDropdown = Cache::remember(self::CACHE_KEY['pelayan_list'], self::CACHE_TTL, fn() => 
-            collect($this->apiService->getAllOikosPelayan())->filter()->sortBy('nama')->values()
-        );
-        $pelayanMap = collect($pelayanListForDropdown)->keyBy('id');
+        // 1. Ambil Map Jemaat (Pastikan dibungkus collect)
+        $jemaatList = collect(Cache::remember(self::CACHE_KEY['jemaat_map'], self::CACHE_TTL, function() {
+            $data = $this->apiService->getAllJemaat();
+            return $data ? collect($data)->filter()->keyBy('id')->all() : [];
+        }));
 
+        // 2. Ambil List Pelayan untuk Dropdown & Mapping (Pastikan dibungkus collect)
+        $pelayanListForDropdown = collect(Cache::remember(self::CACHE_KEY['pelayan_list'], self::CACHE_TTL, function() {
+            $data = $this->apiService->getAllOikosPelayan();
+            return $data ? collect($data)->filter()->sortBy('nama')->values()->all() : [];
+        }));
+
+        $pelayanMap = $pelayanListForDropdown->keyBy('id');
+
+        // 3. Cek Role Admin
         $isAdmin = in_array('super_admin', $user->roles ?? []) || in_array('coordinator', $user->roles ?? []);
 
+        // 4. Query Data Kunjungan
         $query = OikosVisit::orderBy('start_date', 'desc');
+        
         if (!$isAdmin) {
-            $query->where(fn($q) => $q->where('pelayan_user_id', $user->id)->orWhere('original_pelayan_user_id', $user->id));
+            $query->where(function($q) use ($user) {
+                $q->where('pelayan_user_id', $user->id)
+                  ->orWhere('original_pelayan_user_id', $user->id);
+            });
         }
+        
         $oikosVisits = $query->get();
 
+        // 5. Mapping Data API ke Hasil Query
         foreach ($oikosVisits as $visit) {
-            $visit->jemaat_data = ($visit->jemaat_id && $jemaatList->has($visit->jemaat_id)) ? $jemaatList->get($visit->jemaat_id) : null;
+            // Mapping Data Jemaat
+            $visit->jemaat_data = ($visit->jemaat_id && $jemaatList->has($visit->jemaat_id)) 
+                ? $jemaatList->get($visit->jemaat_id) 
+                : null;
             
+            // Mapping Data Pelayan
             if ($visit->pelayan_user_id && $pelayanMap->has($visit->pelayan_user_id)) {
                 $visit->pelayan_data = $pelayanMap->get($visit->pelayan_user_id); 
             } else {
+                // Fallback ke relasi lokal jika tidak ada di API
                 $visit->load('pelayan:id,name');
                 $visit->pelayan_data = $visit->pelayan; 
             }
         }
 
+        // 6. Logika Hari Pelaporan (Rabu - Sabtu)
         $reportDays = [Carbon::WEDNESDAY, Carbon::THURSDAY, Carbon::FRIDAY, Carbon::SATURDAY];
         $isReportDay = in_array(now()->dayOfWeek, $reportDays);
 
@@ -260,7 +280,7 @@ class OikosController extends Controller
         
         $isUnlockActive = ($oikosVisit->report_unlock_until && Carbon::now()->lte($oikosVisit->report_unlock_until)) 
                           || $oikosVisit->status === 'Revisi' 
-                          || $oikosVisit->status === 'Berlangsung'; // Draft juga boleh diedit kapan saja
+                          || $oikosVisit->status === 'Berlangsung'; 
         
         if (!in_array(now()->dayOfWeek, $allowedReportDays) && !$isUnlockActive) {
             return redirect()->back()->with('error', 'Pengisian laporan hanya dibuka hari Rabu - Sabtu.');
@@ -273,38 +293,38 @@ class OikosController extends Controller
             'realisasi_date' => $action === 'submit' ? 'required|date' : 'nullable|date',
             'tindakan_cinta_desc' => $action === 'submit' ? 'required|string' : 'nullable|string',
             'tindakan_peduli_desc' => $action === 'submit' ? 'required|string' : 'nullable|string',
-            // ... field lain nullable ...
-            'tindakan_cinta_photo_path' => 'nullable|image|mimes:jpeg,png,jpg|max:5120',
-            'tindakan_peduli_photo_path' => 'nullable|image|mimes:jpeg,png,jpg|max:5120',
             'respon_injil' => 'nullable|string',
             'catatan' => 'nullable|string',
-            'is_doa_5_jari' => 'nullable',
             'realisasi_doa_5_jari_date' => 'nullable|date',
-            'is_doa_syafaat' => 'nullable',
             'realisasi_doa_syafaat_date' => 'nullable|date',
         ];
         $validated = $request->validate($rules);
 
-        // Cek Wajib Foto saat Submit Final
+        // Cek Wajib Foto saat Submit Final (Hanya jika belum pernah ada foto sebelumnya)
         if ($action === 'submit') {
             if (!$request->hasFile('tindakan_cinta_photo_path') && !$oikosVisit->tindakan_cinta_photo_path) {
-                return back()->withErrors(['tindakan_cinta_photo_path' => 'Foto Tindakan Cinta wajib diunggah untuk pengiriman final!'])->withInput();
+                return back()->withErrors(['tindakan_cinta_photo_path' => 'Foto Tindakan Cinta wajib diunggah!'])->withInput();
             }
             if (!$request->hasFile('tindakan_peduli_photo_path') && !$oikosVisit->tindakan_peduli_photo_path) {
-                return back()->withErrors(['tindakan_peduli_photo_path' => 'Foto Tindakan Peduli wajib diunggah untuk pengiriman final!'])->withInput();
+                return back()->withErrors(['tindakan_peduli_photo_path' => 'Foto Tindakan Peduli wajib diunggah!'])->withInput();
             }
         }
 
-        // Upload Foto
-        $pathCinta = $oikosVisit->tindakan_cinta_photo_path;
+        // --- LOGIKA FIX FOTO ---
+        // Simpan path lama sebagai default agar tidak tertimpa null
+        $pathCinta = $oikosVisit->tindakan_cinta_photo_path; 
         if ($request->hasFile('tindakan_cinta_photo_path')) {
-            if ($pathCinta) Storage::disk('public')->delete($pathCinta);
+            if ($oikosVisit->tindakan_cinta_photo_path) {
+                Storage::disk('public')->delete($oikosVisit->tindakan_cinta_photo_path);
+            }
             $pathCinta = $request->file('tindakan_cinta_photo_path')->store('oikos_reports/cinta', 'public');
         }
 
-        $pathPeduli = $oikosVisit->tindakan_peduli_photo_path;
+        $pathPeduli = $oikosVisit->tindakan_peduli_photo_path; 
         if ($request->hasFile('tindakan_peduli_photo_path')) {
-            if ($pathPeduli) Storage::disk('public')->delete($pathPeduli);
+            if ($oikosVisit->tindakan_peduli_photo_path) {
+                Storage::disk('public')->delete($oikosVisit->tindakan_peduli_photo_path);
+            }
             $pathPeduli = $request->file('tindakan_peduli_photo_path')->store('oikos_reports/peduli', 'public');
         }
 

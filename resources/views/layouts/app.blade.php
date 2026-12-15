@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="id" data-bs-theme="light">
 
-<head>
-    <meta charset="UTF-8">
+<head><meta charset="utf-8">
+    
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $title ?? 'KOMSEL KAIROS' }}</title>
@@ -211,7 +211,7 @@
         $user = Auth::user();
         $userRoles = $user ? ($user->roles ?? []) : [];
         // [FIXED] Definisikan variabel global di sini
-        $isAdminOrLeader = $user && (in_array('super_admin', $userRoles) || in_array('Leaders', $userRoles) || $user->is_coordinator);
+        $isAdminOrLeader = $user && (in_array('super_admin', $userRoles) || in_array('Leaders', $userRoles) || in_array('Partners', $userRoles) || in_array('Orang Tua Rohani', $userRoles) || $user->is_coordinator);
         
         // Ambil Notifikasi
         $notifications = $user ? $user->notifications : collect([]);
@@ -223,7 +223,7 @@
     <nav class="sidebar-desktop d-none d-lg-flex">
         <div class="sidebar-brand d-flex align-items-center">
             <img src="{{ asset('image/logo/logo_gsja_kairos.png') }}" alt="Logo" class="sidebar-logo">
-            <span>KOMSEL</span>
+            <span>TIME</span>
         </div>
         
         <ul class="nav flex-column mt-2 flex-grow-1">
@@ -249,7 +249,7 @@
         <div class="offcanvas-header">
             <h5 class="offcanvas-title sidebar-brand d-flex align-items-center p-0 mb-0">
                 <img src="{{ asset('image/logo/logo_gsja_kairos.png') }}" alt="Logo" class="sidebar-logo">
-                <span>KOMSEL</span>
+                <span>TIME</span>
             </h5>
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
         </div>
