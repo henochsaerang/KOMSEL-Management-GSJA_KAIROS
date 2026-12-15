@@ -17,13 +17,30 @@ use App\Http\Controllers\StatistikController; // [FIX 1] Pastikan ini di-import 
 
 // Rute publik
 Route::get('/', function () {
-    return view('welcome');
+    return redirect()->route('dashboard');
 });
+
+// Route sementara untuk clear cache (HANYA UNTUK TESTING)
+Route::get('/clear-cache', function () {
+    Artisan::call('cache:clear');
+    Artisan::call('config:clear');
+    Artisan::call('route:clear');
+    Artisan::call('view:clear');
+    return "Cache berhasil dibersihkan!";
+});
+
+
 
 Route::get('/form-signup', [AuthController::class, 'signup'])->name('signup');
 Route::post('/register', [AuthController::class, 'register'])->name('register');
 Route::get('/form-login', [AuthController::class, 'login'])->name('login');
 Route::post('/authenticate', [AuthController::class, 'authenticate'])->name('autentikasi');
+
+// Route untuk halaman test
+Route::get('/test-fonnte', [KomselController::class, 'testFonnteView'])->name('test.fonnte.view');
+
+// Route untuk eksekusi kirim
+Route::post('/test-fonnte/send', [KomselController::class, 'testFonnteSend'])->name('test.fonnte.send');
 
 // Rute yang dilindungi
 Route::middleware('auth')->group(function () {
@@ -99,7 +116,10 @@ Route::middleware('auth')->group(function () {
         }
         return response()->json(['success' => true]);
     })->name('notifications.read');
+    
+    Route::get('/komsel/export-pdf/{id}', [App\Http\Controllers\KomselController::class, 'exportPdf'])->name('komsel.pdf');
 
+    Route::post('/schedule/{schedule}/finance', [App\Http\Controllers\KomselController::class, 'updateFinance']);
     
 
     // Rute Logout

@@ -134,6 +134,21 @@
     .status-Selesai { background: rgba(220, 252, 231, 0.2); color: #15803d; border: 1px solid rgba(220, 252, 231, 0.5); }
     .status-Gagal { background: rgba(254, 226, 226, 0.2); color: #b91c1c; border: 1px solid rgba(254, 226, 226, 0.5); }
 
+    /* Financial Warning Badge */
+    .finance-warning {
+        font-size: 0.7rem;
+        background: rgba(239, 68, 68, 0.1);
+        color: #ef4444;
+        border: 1px solid rgba(239, 68, 68, 0.2);
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-top: 5px;
+    }
+
     /* Actions */
     .action-group { display: flex; gap: 0.5rem; }
     .btn-icon {
@@ -231,9 +246,15 @@
 
 {{-- SETUP VARIABLE HAK AKSES VIEW --}}
 @php
+    /** @var \App\Models\User $user */
     $user = Auth::user();
     $isSuperAdmin = in_array('super_admin', $user->roles ?? []);
+    
+    // canManage: Hanya untuk Super Admin atau Leader Komsel (CRUD Jadwal)
     $canManage = $isSuperAdmin || $user->isLeaderKomsel(); 
+
+    // CUT-OFF DATE: 2 Maret 2026
+    $cutoffDate = \Carbon\Carbon::create(2026, 3, 2);
 @endphp
 
 <div class="container-fluid px-0 pb-5">
@@ -253,7 +274,7 @@
                        id="scheduleSearchInput" placeholder="Cari komsel, lokasi..." autocomplete="off">
             </div>
 
-            {{-- CREATE BUTTON (Hanya untuk Leader/Admin) --}}
+            {{-- CREATE BUTTON (Dihilangkan untuk Partners/OTR) --}}
             @if($canManage)
                 <button type="button" class="btn-create-jadwal" data-bs-toggle="modal" data-bs-target="#createJadwalModal">
                     <div class="btn-create-icon">
@@ -294,11 +315,22 @@
     {{-- SCHEDULE LIST --}}
     <div id="scheduleListContainer">
         @forelse ($schedules as $schedule)
+        @php 
+            $scheduleDate = \Carbon\Carbon::parse($schedule->tanggal);
+            // Smart Condition: Jika status SELESAI & Tanggal >= Cutoff & (Duit 0 ATAU Bukti Kosong)
+            $needsFinance = ($schedule->status == 'Selesai' && $scheduleDate->greaterThanOrEqualTo($cutoffDate) && (!$schedule->persembahan || $schedule->persembahan == 0 || !$schedule->bukti_transfer));
+        @endphp
         <div class="schedule-card" data-status="{{ $schedule->status }}">
             {{-- Time Box --}}
             <div class="time-box">
                 <span class="time-hour">{{ \Carbon\Carbon::parse($schedule->time)->format('H:i') }}</span>
                 <span class="time-day">{{ $schedule->day_of_week }}</span>
+                {{-- TAMBAHAN: TAMPILAN TANGGAL --}}
+                @if($schedule->tanggal)
+                    <small class="text-primary fw-bold" style="font-size: 0.65rem; margin-top: 2px;">
+                        {{ $scheduleDate->format('d/m/y') }}
+                    </small>
+                @endif
             </div>
 
             {{-- Info Section --}}
@@ -316,6 +348,12 @@
                     </div>
                 </div>
 
+                @if($needsFinance)
+                    <div class="finance-warning">
+                        <i class="bi bi-exclamation-circle-fill"></i> Laporan Keuangan Belum Lengkap
+                    </div>
+                @endif
+
                 @if($schedule->description)
                     <p class="text-secondary small mb-0 text-truncate" style="max-width: 400px;">
                         <i class="bi bi-chat-square-text me-1"></i> {{ $schedule->description }}
@@ -325,7 +363,7 @@
 
             {{-- Action Group --}}
             <div class="action-group">
-                {{-- Tombol Absensi (Partner Boleh Akses) --}}
+                {{-- Tombol Absensi (Tetap Muncul untuk Partners/OTR) --}}
                 @if($schedule->status == 'Berlangsung')
                     <button type="button" class="btn-action-primary shadow-sm" 
                             title="Input Absensi" 
@@ -333,7 +371,7 @@
                             data-bs-target="#absensiModal" 
                             data-schedule-id="{{ $schedule->id }}" 
                             data-komsel-id="{{ $schedule->komsel_id }}" 
-                            data-komsel-nama="{{ $schedule->komsel_name ?? '' }}">
+                            data-persembahan="{{ $schedule->persembahan ?? 0 }}">
                         <i class="bi bi-clipboard-check"></i> Absen
                     </button>
                 @elseif($schedule->status == 'Selesai')
@@ -341,13 +379,24 @@
                             title="Lihat Laporan" 
                             data-bs-toggle="modal" 
                             data-bs-target="#infoAbsensiModal" 
-                            data-schedule-id="{{ $schedule->id }}" 
-                            data-komsel-nama="{{ $schedule->komsel_name ?? '' }}">
+                            data-schedule-id="{{ $schedule->id }}">
                         <i class="bi bi-file-earmark-bar-graph-fill"></i>
                     </button>
+
+                    {{-- TOMBOL PERSEMBAHAN (IKON UANG) - Akan ilang kalo sudah lengkap --}}
+                    @if($needsFinance)
+                        <button type="button" class="btn btn-icon text-success border-success bg-success bg-opacity-10" 
+                                title="Data Persembahan" 
+                                data-bs-toggle="modal" 
+                                data-bs-target="#financeModal" 
+                                data-schedule-id="{{ $schedule->id }}"
+                                data-persembahan="{{ $schedule->persembahan ?? 0 }}">
+                            <i class="bi bi-cash-coin"></i>
+                        </button>
+                    @endif
                 @endif
                 
-                {{-- Tombol Edit & Hapus (Hanya Leader/Admin) --}}
+                {{-- Tombol Edit & Hapus (Dihilangkan untuk Partners/OTR) --}}
                 @if($canManage)
                     <button type="button" class="btn btn-icon" title="Edit" 
                             data-bs-toggle="modal" 
@@ -356,6 +405,8 @@
                             data-komsel-id="{{ $schedule->komsel_id }}" 
                             data-komsel-nama="{{ $schedule->komsel_name ?? '' }}" 
                             data-day="{{ $schedule->day_of_week }}" 
+                            {{-- TAMBAHAN: DATA TANGGAL --}}
+                            data-tanggal="{{ $schedule->tanggal }}"
                             data-time="{{ $schedule->time }}" 
                             data-location="{{ $schedule->location }}" 
                             data-description="{{ $schedule->description }}" 
@@ -401,7 +452,7 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body p-4">
-                <form id="absensiForm">
+                <form id="absensiForm" enctype="multipart/form-data">
                     <input type="hidden" id="absensiScheduleId">
                     <div class="row g-4">
                         <div class="col-md-6 border-end pe-md-4" style="border-color: var(--border-color)!important;">
@@ -420,12 +471,30 @@
                             </div>
                             <div class="mb-2">
                                 <label class="form-label small fw-semibold text-secondary">Tamu / Simpatisan</label>
-                                <div class="input-group">
-                                    <input type="text" class="form-control" id="guestNameInput" placeholder="Nama Tamu...">
-                                    <button class="btn btn-outline-success border-0 bg-success bg-opacity-10 text-success fw-bold" type="button" id="addGuestBtn">
-                                        Tambah
+                                <div class="mb-2">
+                                    {{-- Input Nama dengan Autocomplete --}}
+                                    <input type="text" class="form-control mb-1" id="guestNameInput" list="guestNameList" placeholder="Nama Tamu...">
+                                    <datalist id="guestNameList"></datalist>
+                                    
+                                    {{-- Input Nomor HP dengan Autocomplete --}}
+                                    <input type="text" class="form-control mb-2" id="guestPhoneInput" list="guestPhoneList" placeholder="Nomor HP (08xx)...">
+                                    <datalist id="guestPhoneList"></datalist>
+
+                                    <button class="btn btn-outline-success btn-sm w-100 fw-bold" type="button" id="addGuestBtn">
+                                        <i class="bi bi-person-plus-fill me-1"></i> Tambah Tamu
                                     </button>
                                 </div>
+                            </div>
+
+                            <hr class="opacity-10">
+
+                            <h6 class="fw-bold text-success mb-3 text-uppercase small letter-spacing-1">Persembahan (Opsional)</h6>
+                            <div class="mb-3">
+                                <input type="text" class="form-control fw-bold text-success rupiah-mask" id="persembahanInput" placeholder="Nominal Rp...">
+                            </div>
+                            <div class="mb-0">
+                                <label class="form-label small fw-semibold text-secondary">Bukti Transfer</label>
+                                <input type="file" class="form-control form-control-sm" id="buktiTransferInput" accept="image/*">
                             </div>
                         </div>
                         <div class="col-md-6 ps-md-4">
@@ -433,7 +502,7 @@
                                 <h6 class="fw-bold text-primary mb-0 text-uppercase small letter-spacing-1">Kehadiran</h6>
                                 <span class="badge bg-primary bg-opacity-10 text-primary" id="countDisplay">0 Orang</span>
                             </div>
-                            <div id="daftarHadirContainer" class="list-group list-group-flush border rounded-3 overflow-auto custom-scrollbar" style="max-height: 300px; background: var(--element-bg-subtle); border-color: var(--border-color)!important;">
+                            <div id="daftarHadirContainer" class="list-group list-group-flush border rounded-3 overflow-auto custom-scrollbar" style="max-height: 380px; background: var(--element-bg-subtle); border-color: var(--border-color)!important;">
                                 {{-- Item will be injected here --}}
                             </div>
                         </div>
@@ -441,10 +510,38 @@
                 </form>
             </div>
             
-            {{-- [FIX] TOMBOL SIMPAN DENGAN EVENT LISTENER DIRECT --}}
             <div class="modal-footer border-top-0 pt-0 pb-4 px-4">
                 <button type="button" class="btn btn-light fw-medium" style="background: var(--hover-bg); color: var(--bs-body-color); border-color: var(--border-color);" data-bs-dismiss="modal">Batal</button>
                 <button type="button" id="btnSaveAbsensi" class="btn btn-success fw-bold px-4 rounded-pill shadow-sm">Simpan Data</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{-- Modal Khusus Persembahan --}}
+<div class="modal fade" id="financeModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-bottom-0">
+                <h5 class="modal-title fw-bold"><i class="bi bi-cash-coin me-2 text-success"></i>Data Persembahan</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body pt-0">
+                <form id="financeForm" enctype="multipart/form-data">
+                    <input type="hidden" id="financeScheduleId">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-secondary">Nominal Persembahan (Rp)</label>
+                        <input type="text" class="form-control fw-bold text-success rupiah-mask" id="financeNominalInput" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-secondary">Upload Bukti Transfer</label>
+                        <input type="file" class="form-control" id="financeBuktiInput" accept="image/*" required>
+                        <small class="text-muted mt-1 d-block" style="font-size: 0.65rem;">Wajib lampirkan bukti transfer.</small>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer border-top-0 pt-0 pb-4">
+                <button type="button" id="btnSaveFinance" class="btn btn-success w-100 fw-bold rounded-pill">Kirim Laporan</button>
             </div>
         </div>
     </div>
@@ -455,16 +552,30 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow-lg rounded-4">
             <div class="modal-header border-bottom-0">
-                <h5 class="modal-title fw-bold">Laporan Kehadiran</h5>
+                <h5 class="modal-title fw-bold">Detail Laporan</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body p-0">
-                <div class="bg-primary bg-opacity-10 p-4 text-center">
-                    <h1 class="display-3 fw-bold text-primary mb-0" id="totalKehadiran">0</h1>
-                    <small class="text-muted text-uppercase fw-bold letter-spacing-1">Total Hadir</small>
+                <div class="row g-0 text-center border-bottom">
+                    <div class="col-6 bg-primary bg-opacity-10 p-3 border-end" style="border-color: var(--border-color)!important;">
+                        <h2 class="fw-bold text-primary mb-0" id="totalKehadiran">0</h2>
+                        <small class="text-muted text-uppercase fw-bold" style="font-size: 0.6rem;">Total Hadir</small>
+                    </div>
+                    <div class="col-6 bg-success bg-opacity-10 p-3">
+                        <h2 class="fw-bold text-success mb-0" id="infoPersembahan">Rp 0</h2>
+                        <small class="text-muted text-uppercase fw-bold" style="font-size: 0.6rem;">Persembahan</small>
+                    </div>
                 </div>
-                <div id="infoDaftarHadirContainer" class="list-group list-group-flush px-3 pb-3 pt-2 custom-scrollbar" style="max-height: 350px; overflow-y: auto;">
-                    {{-- List injected here --}}
+                <div class="p-3">
+                    <div id="buktiTransferView" class="mb-3 d-none text-center">
+                        <a href="#" id="buktiLink" target="_blank" class="btn btn-outline-primary btn-sm rounded-pill px-3">
+                            <i class="bi bi-image me-1"></i> Lihat Bukti Transfer
+                        </a>
+                    </div>
+                    <h6 class="fw-bold small text-uppercase text-secondary mb-2">Daftar Kehadiran:</h6>
+                    <div id="infoDaftarHadirContainer" class="list-group list-group-flush overflow-auto custom-scrollbar" style="max-height: 250px;">
+                        {{-- List injected here --}}
+                    </div>
                 </div>
             </div>
             <div class="modal-footer border-top-0">
@@ -498,17 +609,22 @@
                     <div class="row g-2 mb-3">
                         <div class="col-6">
                             <label class="form-label fw-bold small text-uppercase">Hari</label>
-                            <select class="form-select" name="day_of_week" required>
+                            <select class="form-select day-selector" name="day_of_week" required>
                                 <option value="">Pilih...</option>
                                 @foreach(['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'] as $day)
                                     <option value="{{ $day }}">{{ $day }}</option>
                                 @endforeach
                             </select>
                         </div>
+                        {{-- TAMBAHAN: INPUT TANGGAL OTOMATIS --}}
                         <div class="col-6">
-                            <label class="form-label fw-bold small text-uppercase">Jam</label>
-                            <input type="time" class="form-control" name="time" required>
+                            <label class="form-label fw-bold small text-uppercase">Tanggal</label>
+                            <input type="date" class="form-control date-input" name="tanggal" required>
                         </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small text-uppercase">Jam</label>
+                        <input type="time" class="form-control" name="time" required>
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-bold small text-uppercase">Lokasi</label>
@@ -552,16 +668,21 @@
                     <div class="row g-2 mb-3">
                         <div class="col-6">
                             <label class="form-label fw-bold small text-uppercase">Hari</label>
-                            <select class="form-select" id="editDayOfWeek" name="day_of_week" required>
+                            <select class="form-select day-selector" id="editDayOfWeek" name="day_of_week" required>
                                 @foreach(['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'] as $day)
                                     <option value="{{ $day }}">{{ $day }}</option>
                                 @endforeach
                             </select>
                         </div>
+                        {{-- TAMBAHAN: INPUT TANGGAL EDIT --}}
                         <div class="col-6">
-                            <label class="form-label fw-bold small text-uppercase">Jam</label>
-                            <input type="time" class="form-control" id="editTime" name="time" required>
+                            <label class="form-label fw-bold small text-uppercase">Tanggal</label>
+                            <input type="date" class="form-control date-input" id="editTanggal" name="tanggal" required>
                         </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small text-uppercase">Jam</label>
+                        <input type="time" class="form-control" id="editTime" name="time" required>
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-bold small text-uppercase">Lokasi</label>
@@ -596,6 +717,43 @@
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    let globalGuestsHistory = [];
+
+    // --- RUPIAH MASK ---
+    function applyRupiahMask(el) {
+        el.addEventListener('keyup', function() {
+            let val = this.value.replace(/[^0-9]/g, '');
+            this.value = val ? parseInt(val).toLocaleString('id-ID') : '';
+        });
+    }
+    document.querySelectorAll('.rupiah-mask').forEach(applyRupiahMask);
+
+    // --- AUTO-DATE LOGIC ---
+    const daysMap = {
+        'Minggu': 0, 'Senin': 1, 'Selasa': 2, 'Rabu': 3,
+        'Kamis': 4, 'Jumat': 5, 'Sabtu': 6
+    };
+
+    document.querySelectorAll('.day-selector').forEach(select => {
+        select.addEventListener('change', function() {
+            const dayName = this.value;
+            const modalBody = this.closest('.modal-body');
+            const dateInput = modalBody.querySelector('.date-input');
+            if (!dayName || !daysMap.hasOwnProperty(dayName)) return;
+            let targetDay = daysMap[dayName];
+            let now = new Date();
+            let currentDay = now.getDay();
+            let diff = targetDay - currentDay;
+            if (diff < 0) diff += 7;
+            let targetDate = new Date(now);
+            targetDate.setDate(now.getDate() + diff);
+            const yyyy = targetDate.getFullYear();
+            const mm = String(targetDate.getMonth() + 1).padStart(2, '0');
+            const dd = String(targetDate.getDate()).padStart(2, '0');
+            dateInput.value = `${yyyy}-${mm}-${dd}`;
+        });
+    });
+
     // --- FILTER & SEARCH LOGIC ---
     const filterBtns = document.querySelectorAll('.filter-nav-btn');
     const slider = document.querySelector('.filter-slider');
@@ -610,7 +768,6 @@ document.addEventListener('DOMContentLoaded', function() {
         slider.style.width = `${rect.width}px`;
         slider.style.transform = `translateX(${rect.left - parentRect.left}px)`;
     };
-
     const activeBtn = document.querySelector('.filter-nav-btn.active');
     if(activeBtn) setTimeout(() => moveSlider(activeBtn), 50);
 
@@ -619,286 +776,173 @@ document.addEventListener('DOMContentLoaded', function() {
         const statusFilter = activeBtn ? activeBtn.getAttribute('data-filter') : 'all';
         const searchTerm = searchInput.value.toLowerCase().trim();
         let count = 0;
-
         cards.forEach(card => {
             const status = card.getAttribute('data-status');
             const text = card.textContent.toLowerCase(); 
-
             const matchesStatus = (statusFilter === 'all' || status === statusFilter);
             const matchesSearch = text.includes(searchTerm);
-
-            if (matchesStatus && matchesSearch) {
-                card.style.display = 'flex';
-                count++;
-            } else {
-                card.style.display = 'none';
-            }
+            if (matchesStatus && matchesSearch) { card.style.display = 'flex'; count++; } else { card.style.display = 'none'; }
         });
-
-        if (emptyRow) emptyRow.style.display = 'none'; 
-        if (noResults) noResults.style.display = 'none';
-
-        if (count === 0) {
-            if (cards.length === 0) {
-                if (emptyRow) emptyRow.style.display = 'block';
-            } else {
-                if (noResults) {
-                    noResults.style.display = 'block';
-                    noResults.querySelector('p').textContent = searchTerm 
-                        ? `Tidak ditemukan jadwal untuk "${searchTerm}"`
-                        : 'Tidak ada jadwal dengan status ini.';
-                }
-            }
-        }
+        if (emptyRow) emptyRow.style.display = (cards.length === 0) ? 'block' : 'none'; 
+        if (noResults) noResults.style.display = (count === 0 && cards.length > 0) ? 'block' : 'none';
     }
 
-    filterBtns.forEach(btn => {
-        btn.addEventListener('click', function() {
-            moveSlider(this);
-            filterBtns.forEach(b => b.classList.remove('active'));
-            this.classList.add('active');
-            applyFilters();
-        });
-    });
-
+    filterBtns.forEach(btn => btn.addEventListener('click', function() {
+        moveSlider(this);
+        filterBtns.forEach(b => b.classList.remove('active'));
+        this.classList.add('active');
+        applyFilters();
+    }));
     searchInput.addEventListener('input', applyFilters);
-    window.addEventListener('resize', () => {
-        const current = document.querySelector('.filter-nav-btn.active');
-        if(current) moveSlider(current);
-    });
 
-    // --- MODAL EDIT ---
-    const editModal = document.getElementById('editJadwalModal');
-    if(editModal) {
-        editModal.addEventListener('show.bs.modal', event => {
-            const btn = event.relatedTarget;
-            const id = btn.getAttribute('data-id');
-            editModal.querySelector('#editKomsel').value = btn.getAttribute('data-komsel-id');
-            editModal.querySelector('#editDayOfWeek').value = btn.getAttribute('data-day');
-            editModal.querySelector('#editTime').value = btn.getAttribute('data-time');
-            editModal.querySelector('#editLokasi').value = btn.getAttribute('data-location');
-            
-            const statusVal = btn.getAttribute('data-status');
-            if(statusVal) editModal.querySelector('#editStatus').value = statusVal.trim();
-            
-            editModal.querySelector('#editDescription').value = btn.getAttribute('data-description');
-            let url = "{{ route('jadwal.update', ':id') }}".replace(':id', id);
-            editModal.querySelector('#editForm').action = url;
-        });
-    }
-
-    // --- MODAL ABSENSI (FIXED LOGIC) ---
+    // --- ABSENSI MODAL ---
     const absensiModal = document.getElementById('absensiModal');
     if(absensiModal) {
         const listContainer = document.getElementById('daftarHadirContainer');
         const dropdown = document.getElementById('anggotaDropdown');
         const countDisplay = document.getElementById('countDisplay');
+        const guestNameInput = document.getElementById('guestNameInput');
+        const guestPhoneInput = document.getElementById('guestPhoneInput');
+        const nameDatalist = document.getElementById('guestNameList');
+        const phoneDatalist = document.getElementById('guestPhoneList');
         
-        const updateCount = () => {
-            const count = listContainer.querySelectorAll('.list-group-item').length;
-            countDisplay.textContent = `${count} Orang`;
-        };
+        const updateCount = () => { countDisplay.textContent = `${listContainer.querySelectorAll('.list-group-item').length} Orang`; };
 
-        const addToList = (id, name, isGuest) => {
-            const uid = isGuest ? `g-${name}` : `u-${id}`;
+        const addToList = (id, name, isGuest, phone = '') => {
+            const uid = isGuest ? `g-${name}-${phone}` : `u-${id}`;
             if(listContainer.querySelector(`[data-uid="${uid}"]`)) return;
-            
             const div = document.createElement('div');
-            div.className = 'list-group-item border-0 border-bottom d-flex justify-content-between align-items-center bg-transparent px-2';
-            div.setAttribute('data-uid', uid);
-            div.setAttribute('data-id', id);
-            div.setAttribute('data-is-guest', isGuest);
+            div.className = 'list-group-item border-0 border-bottom d-flex justify-content-between align-items-center bg-transparent px-2 py-2';
+            div.setAttribute('data-uid', uid); div.setAttribute('data-id', id); div.setAttribute('data-name', name);
+            div.setAttribute('data-phone', phone); div.setAttribute('data-is-guest', isGuest);
             div.innerHTML = `
                 <div class="d-flex align-items-center">
-                    <div class="bg-${isGuest ? 'secondary' : 'primary'} bg-opacity-10 text-${isGuest ? 'secondary' : 'primary'} rounded-circle p-1 me-2 d-flex align-items-center justify-content-center" style="width: 28px; height: 28px;">
-                        <i class="bi ${isGuest ? 'bi-person' : 'bi-person-fill'} small"></i>
+                    <div class="bg-${isGuest ? 'secondary' : 'primary'} bg-opacity-10 text-${isGuest ? 'secondary' : 'primary'} rounded-circle p-1 me-2 d-flex align-items-center justify-content-center" style="width: 32px; height: 32px;">
+                        <i class="bi ${isGuest ? 'bi-person' : 'bi-person-fill'}"></i>
                     </div>
-                    <span class="fw-medium ${isGuest ? 'text-muted' : 'text-dark'}">${name}</span>
-                    ${isGuest ? '<span class="badge bg-light text-secondary border ms-2" style="font-size: 0.6rem;">TAMU</span>' : ''}
+                    <div><span class="fw-medium d-block small">${name}</span><small class="text-muted" style="font-size:0.65rem">${phone || (isGuest ? 'No Nomor' : 'Anggota')}</small></div>
                 </div>
-                <button type="button" class="btn btn-sm text-danger remove-btn"><i class="bi bi-trash"></i></button>
-            `;
+                <button type="button" class="btn btn-sm text-danger remove-btn"><i class="bi bi-trash"></i></button>`;
             div.querySelector('.remove-btn').onclick = () => { div.remove(); updateCount(); };
-            listContainer.appendChild(div);
-            updateCount();
+            listContainer.appendChild(div); updateCount();
         };
+
+        guestNameInput.addEventListener('input', () => {
+            const match = globalGuestsHistory.find(g => g.nama === guestNameInput.value);
+            if(match) guestPhoneInput.value = match.phone;
+        });
 
         absensiModal.addEventListener('show.bs.modal', async function(e) {
             const btn = e.relatedTarget;
-            const scheduleId = btn.getAttribute('data-schedule-id');
-            const komselId = btn.getAttribute('data-komsel-id');
-            document.getElementById('absensiScheduleId').value = scheduleId;
-            
-            listContainer.innerHTML = '<div class="p-4 text-center text-muted"><span class="spinner-border spinner-border-sm"></span> Memuat data...</div>';
-            dropdown.innerHTML = '<option disabled>Memuat anggota...</option>';
-            countDisplay.textContent = '...';
-
+            document.getElementById('absensiScheduleId').value = btn.dataset.scheduleId;
+            document.getElementById('persembahanInput').value = btn.dataset.persembahan > 0 ? parseInt(btn.dataset.persembahan).toLocaleString('id-ID') : '';
+            listContainer.innerHTML = '<div class="p-4 text-center small">Memuat...</div>';
             try {
-                const [usersRes, attendRes] = await Promise.all([
-                    fetch(`{{ url('/api/komsel') }}/${komselId}/users`), 
-                    fetch(`{{ route('api.schedule.attendances.get', ':id') }}`.replace(':id', scheduleId))
+                const [uRes, aRes] = await Promise.all([
+                    fetch(`{{ url('/api/komsel') }}/${btn.dataset.komselId}/users`),
+                    fetch(`{{ route('api.schedule.attendances.get', ':id') }}`.replace(':id', btn.dataset.scheduleId))
                 ]);
-
-                if(!usersRes.ok || !attendRes.ok) throw new Error("Gagal memuat data.");
-
-                const usersData = await usersRes.json();
-                const attendData = await attendRes.json();
-
-                dropdown.innerHTML = '<option selected disabled value="">Pilih anggota...</option>';
-                if(usersData.users) {
-                    usersData.users.forEach(u => {
-                        const opt = document.createElement('option');
-                        opt.value = u.id;
-                        opt.textContent = u.nama;
-                        dropdown.appendChild(opt);
-                    });
-                }
-
+                const uData = await uRes.json(); const aData = await aRes.json();
+                globalGuestsHistory = uData.guests_history || [];
+                nameDatalist.innerHTML = globalGuestsHistory.map(g => `<option value="${g.nama}">`).join('');
+                phoneDatalist.innerHTML = globalGuestsHistory.map(g => `<option value="${g.phone}">`).join('');
+                dropdown.innerHTML = '<option selected disabled>Pilih Anggota...</option>';
+                uData.users.forEach(u => dropdown.innerHTML += `<option value="${u.id}">${u.nama}</option>`);
                 listContainer.innerHTML = '';
-                // Populate Existing Data
-                if(usersData.users) {
-                    usersData.users.forEach(u => {
-                        // Compare string/int safely
-                        if(attendData.present_users.some(p => parseInt(p.id) === parseInt(u.id))) {
-                            addToList(u.id, u.nama, false);
-                        }
-                    });
-                }
-                if(attendData.guests) {
-                    attendData.guests.forEach(g => addToList(g, g, true));
-                }
-                updateCount();
-
-            } catch(err) {
-                console.error(err);
-                listContainer.innerHTML = `<div class="p-3 text-center text-danger small">Gagal memuat data.</div>`;
-            }
+                uData.users.forEach(u => { if(aData.present_users.some(p => parseInt(p.id) === u.id)) addToList(u.id, u.nama, false); });
+                if(aData.guests) aData.guests.forEach(g => addToList(g.nama, g.nama, true, g.phone));
+            } catch(err) { listContainer.innerHTML = 'Gagal memuat.'; }
         });
 
-        document.getElementById('addAnggotaBtn').onclick = () => {
-            const opt = dropdown.options[dropdown.selectedIndex];
-            if(opt && opt.value) {
-                addToList(opt.value, opt.text, false);
-                dropdown.value = "";
-            }
-        };
+        document.getElementById('addAnggotaBtn').onclick = () => { if(dropdown.value) { addToList(dropdown.value, dropdown.options[dropdown.selectedIndex].text, false); dropdown.value=""; } };
+        document.getElementById('addGuestBtn').onclick = () => { if(guestNameInput.value) { addToList(guestNameInput.value, guestNameInput.value, true, guestPhoneInput.value); guestNameInput.value=""; guestPhoneInput.value=""; } };
 
-        document.getElementById('addGuestBtn').onclick = () => {
-            const inp = document.getElementById('guestNameInput');
-            const name = inp.value.trim();
-            if(name) {
-                addToList(name, name, true);
-                inp.value = "";
-            }
-        };
-
-        document.getElementById('anggotaSearchInput').addEventListener('input', function(e) {
-            const term = e.target.value.toLowerCase();
-            Array.from(dropdown.options).forEach(opt => {
-                if(opt.value) opt.style.display = opt.text.toLowerCase().includes(term) ? '' : 'none';
+        document.getElementById('btnSaveAbsensi').onclick = async function() {
+            const btnSave = this; const formData = new FormData();
+            formData.append('persembahan', document.getElementById('persembahanInput').value.replace(/[^0-9]/g, ''));
+            if(document.getElementById('buktiTransferInput').files[0]) formData.append('bukti_transfer', document.getElementById('buktiTransferInput').files[0]);
+            listContainer.querySelectorAll('.list-group-item').forEach((el, i) => {
+                if (el.getAttribute('data-is-guest') === 'true') {
+                    formData.append(`guests[${i}][name]`, el.dataset.name); formData.append(`guests[${i}][phone]`, el.dataset.phone);
+                } else { formData.append(`present_users[]`, el.dataset.id); }
             });
-        });
-
-        // [FIX] SAVE ABSENSI LOGIC (DIRECT FETCH)
-        document.getElementById('btnSaveAbsensi').addEventListener('click', async function() {
-            const submitBtn = this;
-            
-            const scheduleId = document.getElementById('absensiScheduleId').value;
-            const present_users = [];
-            const guests = [];
-
-            listContainer.querySelectorAll('.list-group-item').forEach(el => {
-                const isGuest = el.getAttribute('data-is-guest') === 'true'; 
-                const idOrName = el.getAttribute('data-id');
-
-                if (isGuest) {
-                    guests.push(idOrName);
-                } else {
-                    present_users.push(parseInt(idOrName));
-                }
-            });
-
-            submitBtn.disabled = true;
-            submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Menyimpan...';
-
+            btnSave.disabled = true; btnSave.innerHTML = 'Menyimpan...';
             try {
-                const res = await fetch(`{{ route('api.schedule.attendances.store', ':id') }}`.replace(':id', scheduleId), {
-                    method: 'POST',
-                    headers: { 
-                        'Content-Type': 'application/json', 
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'), 
-                        'Accept': 'application/json' 
-                    },
-                    body: JSON.stringify({ 
-                        present_users: present_users, 
-                        guest_names: guests 
-                    })
+                const res = await fetch(`{{ route('api.schedule.attendances.store', ':id') }}`.replace(':id', document.getElementById('absensiScheduleId').value), {
+                    method: 'POST', headers: { 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content, 'Accept': 'application/json' }, body: formData
                 });
+                if(res.ok) window.location.reload(); else alert('Gagal simpan.');
+            } catch (err) { alert('Error sistem.'); }
+            btnSave.disabled = false; btnSave.innerHTML = 'Simpan Data';
+        };
+    }
 
-                const data = await res.json();
-
-                if (!res.ok) {
-                    if (res.status === 422) {
-                        let errorMsg = "Validasi Gagal:\n";
-                        for (const [key, value] of Object.entries(data.errors)) {
-                            errorMsg += `- ${value}\n`;
-                        }
-                        throw new Error(errorMsg);
-                    } else {
-                        throw new Error(data.message || "Gagal menyimpan data.");
-                    }
-                }
-
-                // Success
-                bootstrap.Modal.getInstance(absensiModal).hide();
-                window.location.reload();
-
-            } catch (err) {
-                alert(err.message);
-                submitBtn.disabled = false;
-                submitBtn.textContent = 'Simpan Data';
-            }
+    // --- FINANCE MODAL LOGIC ---
+    const financeModal = document.getElementById('financeModal');
+    if(financeModal) {
+        financeModal.addEventListener('show.bs.modal', e => {
+            const b = e.relatedTarget;
+            document.getElementById('financeScheduleId').value = b.dataset.scheduleId;
+            document.getElementById('financeNominalInput').value = b.dataset.persembahan > 0 ? parseInt(b.dataset.persembahan).toLocaleString('id-ID') : '';
         });
+
+        document.getElementById('btnSaveFinance').onclick = async function() {
+            const btn = this; const sId = document.getElementById('financeScheduleId').value;
+            const formData = new FormData();
+            formData.append('persembahan', document.getElementById('financeNominalInput').value.replace(/[^0-9]/g, ''));
+            const fileInp = document.getElementById('financeBuktiInput');
+            if(fileInp.files[0]) formData.append('bukti_transfer', fileInp.files[0]); else { alert('Mohon lampirkan foto bukti transfer!'); return; }
+            
+            btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Mengirim...';
+            try {
+                const res = await fetch(`{{ url('/schedule') }}/${sId}/finance`, {
+                    method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content, 'Accept': 'application/json' },
+                    body: formData
+                });
+                const data = await res.json();
+                if(res.ok) window.location.reload(); else alert("Gagal: " + (data.message || "Terjadi kesalahan"));
+            } catch(e) { alert('Error sistem: Route tidak ditemukan.'); }
+            btn.disabled = false; btn.innerHTML = 'Kirim Laporan';
+        };
     }
 
     // --- INFO MODAL ---
     const infoModal = document.getElementById('infoAbsensiModal');
     if(infoModal) {
         infoModal.addEventListener('show.bs.modal', async function(e) {
-            const btn = e.relatedTarget;
+            const btn = e.relatedTarget; const scheduleId = btn.dataset.scheduleId;
             const list = document.getElementById('infoDaftarHadirContainer');
-            const totalEl = document.getElementById('totalKehadiran');
-            
-            list.innerHTML = '<div class="p-4 text-center text-muted"><span class="spinner-border spinner-border-sm"></span></div>';
-            totalEl.textContent = '-';
-
+            list.innerHTML = '<div class="p-4 text-center text-muted">...</div>';
             try {
-                const res = await fetch(`{{ route('api.schedule.attendances.get', ':id') }}`.replace(':id', btn.dataset.scheduleId));
-                if(!res.ok) throw new Error();
+                const res = await fetch(`{{ route('api.schedule.attendances.get', ':id') }}`.replace(':id', scheduleId));
                 const data = await res.json();
-
+                const s = @json($schedules).find(x => x.id == scheduleId);
+                document.getElementById('totalKehadiran').textContent = data.present_users.length + data.guests.length;
+                document.getElementById('infoPersembahan').textContent = 'Rp ' + (parseInt(s.persembahan) || 0).toLocaleString('id-ID');
+                const bv = document.getElementById('buktiTransferView');
+                if(s.bukti_transfer) { bv.classList.remove('d-none'); document.getElementById('buktiLink').href = `{{ asset('storage') }}/${s.bukti_transfer}`; } else { bv.classList.add('d-none'); }
                 list.innerHTML = '';
-                let count = 0;
-                
-                if(data.present_users) {
-                    data.present_users.forEach(u => {
-                        list.innerHTML += `<div class="list-group-item border-0 border-bottom bg-transparent px-0 py-2"><i class="bi bi-check-circle-fill text-success me-2"></i>${u.nama}</div>`;
-                        count++;
-                    });
-                }
-                if(data.guests) {
-                    data.guests.forEach(g => {
-                        list.innerHTML += `<div class="list-group-item border-0 border-bottom bg-transparent px-0 py-2"><i class="bi bi-person-fill text-secondary me-2"></i>${g} <span class="badge bg-light text-secondary border ms-1" style="font-size: 0.65em;">TAMU</span></div>`;
-                        count++;
-                    });
-                }
-                
-                totalEl.textContent = count;
-                if(count === 0) list.innerHTML = '<div class="p-4 text-center text-muted">Tidak ada kehadiran tercatat.</div>';
+                data.present_users.forEach(u => { list.innerHTML += `<div class="list-group-item border-0 small py-1 px-0"><i class="bi bi-check-circle-fill text-success me-2"></i>${u.nama}</div>`; });
+                data.guests.forEach(g => { list.innerHTML += `<div class="list-group-item border-0 small py-1 px-0 d-flex justify-content-between"><span><i class="bi bi-person-fill text-secondary me-2"></i>${g.nama}</span><small class="text-muted">${g.phone || ''}</small></div>`; });
+            } catch(e) { list.innerHTML = 'Error data.'; }
+        });
+    }
 
-            } catch(e) {
-                list.innerHTML = '<div class="p-4 text-center text-danger">Gagal memuat data.</div>';
-            }
+    // --- EDIT MODAL ---
+    const editModal = document.getElementById('editJadwalModal');
+    if(editModal) {
+        editModal.addEventListener('show.bs.modal', e => {
+            const b = e.relatedTarget;
+            const id = b.dataset.id;
+            editModal.querySelector('#editKomsel').value = b.dataset.komselId;
+            editModal.querySelector('#editDayOfWeek').value = b.dataset.day;
+            editModal.querySelector('#editTanggal').value = b.dataset.tanggal;
+            editModal.querySelector('#editTime').value = b.dataset.time;
+            editModal.querySelector('#editLokasi').value = b.dataset.location;
+            editModal.querySelector('#editStatus').value = b.dataset.status;
+            editModal.querySelector('#editDescription').value = b.dataset.description;
+            editModal.querySelector('#editForm').action = `{{ url('/jadwal') }}/${id}`;
         });
     }
 });

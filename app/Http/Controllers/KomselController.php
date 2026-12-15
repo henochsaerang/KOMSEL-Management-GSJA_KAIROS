@@ -15,6 +15,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Auth; 
+use Illuminate\Support\Facades\Schema; // WAJIB UNTUK BYPASS PROTOCOL 
+use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 
 class KomselController extends Controller
@@ -78,7 +80,7 @@ class KomselController extends Controller
             // Hydrate ke Model User
             $userObj = new User($item);
             
-            // Set atribut manual
+            // Set atribut manual (Paksa jadi Objek)
             $userObj->id = $item['id'] ?? null;
             $userObj->name = $item['nama'] ?? $item['name'] ?? 'Tanpa Nama';
             $userObj->email = $item['email'] ?? null;
@@ -105,7 +107,8 @@ class KomselController extends Controller
         // 5. Sorting
         $finalUsers = $jemaat->sortBy('name')->values(); 
 
-        return view('KOMSEL.daftarkomsel', [
+        // [FIX] Case Sensitive: Folder KOMSEL & file daftarKomsel
+        return view('KOMSEL.daftarKomsel', [
             'users' => $finalUsers,   
             'komsels' => $komselsToShow, 
         ]);
@@ -149,6 +152,7 @@ class KomselController extends Controller
             $komselsForDropdown = $komselsApi->whereIn('id', $leaderKomselIds);
         }
 
+        // [FIX] Case Sensitive: Folder KOMSEL & file jadwalKomsel
         return view('KOMSEL.jadwalKomsel', [
             'schedules' => $schedules,
             'komsels' => $komselsForDropdown->sortBy('nama') 
@@ -165,9 +169,17 @@ class KomselController extends Controller
         $isSuperAdmin = $request->session()->get('is_super_admin', false);
         $leaderKomselIds = $request->session()->get('user_komsel_ids', []);
         
+        // HENOCH FIX: Gunakan helper method dari model User
+        $isManager = $isSuperAdmin || $user->isLeaderKomsel() || $user->isPartner() || $user->isOTR();
+
+        if (!$isManager) {
+            return redirect()->route('jadwal')->with('error', 'Akses Ditolak.');
+        }
+
         $validated = $request->validate([
             'komsel_id' => 'required|integer', 
             'day_of_week' => 'required|string|max:255',
+            'tanggal' => 'required|date', // TAMBAHAN TANGGAL
             'time' => 'required|date_format:H:i',
             'location' => 'required|string|max:255',
             'description' => 'nullable|string',
@@ -177,11 +189,6 @@ class KomselController extends Controller
         // Cek Wilayah
         if (!$isSuperAdmin && !empty($leaderKomselIds) && !in_array($validated['komsel_id'], $leaderKomselIds)) {
             return redirect()->route('jadwal')->with('error', 'Anda tidak berwenang membuat jadwal untuk komsel ini.');
-        }
-
-        // Cek Hierarki (Hanya Leader/Admin)
-        if (!$isSuperAdmin && !$user->isLeaderKomsel()) {
-            return redirect()->route('jadwal')->with('error', 'Akses Ditolak: Hanya Leader Komsel yang boleh membuat jadwal.');
         }
 
         $schedule = Schedule::create($validated);
@@ -202,17 +209,17 @@ class KomselController extends Controller
         $isSuperAdmin = $request->session()->get('is_super_admin', false);
         $leaderKomselIds = $request->session()->get('user_komsel_ids', []);
         
-        if (!$isSuperAdmin && !empty($leaderKomselIds) && !in_array($schedule->komsel_id, $leaderKomselIds)) {
-             return redirect()->route('jadwal')->with('error', 'Anda tidak berwenang mengubah jadwal ini.');
-        }
+        // HENOCH FIX: Gunakan helper method dari model User
+        $isManager = $isSuperAdmin || $user->isLeaderKomsel() || $user->isPartner() || $user->isOTR();
 
-        if (!$isSuperAdmin && !$user->isLeaderKomsel()) {
-            return redirect()->route('jadwal')->with('error', 'Akses Ditolak: Hanya Leader yang boleh edit.');
+        if (!$isManager || (!$isSuperAdmin && !in_array($schedule->komsel_id, $leaderKomselIds))) {
+             return redirect()->route('jadwal')->with('error', 'Anda tidak berwenang mengubah jadwal ini.');
         }
 
         $validated = $request->validate([
             'komsel_id'   => 'required|integer', 
             'day_of_week' => 'required|string|max:255',
+            'tanggal'     => 'required|date', // TAMBAHAN TANGGAL
             'time'        => 'required', 
             'location'    => 'required|string|max:255',
             'description' => 'nullable|string',
@@ -221,6 +228,7 @@ class KomselController extends Controller
 
         $schedule->komsel_id   = $validated['komsel_id'];
         $schedule->day_of_week = $validated['day_of_week'];
+        $schedule->tanggal     = $validated['tanggal']; // SIMPAN TANGGAL
         $schedule->time        = $validated['time'];
         $schedule->location    = $validated['location'];
         $schedule->description = $validated['description'] ?? null;
@@ -241,12 +249,11 @@ class KomselController extends Controller
         $isSuperAdmin = $request->session()->get('is_super_admin', false);
         $leaderKomselIds = $request->session()->get('user_komsel_ids', []);
         
-        if (!$isSuperAdmin && !empty($leaderKomselIds) && !in_array($schedule->komsel_id, $leaderKomselIds)) {
-             return redirect()->route('jadwal')->with('error', 'Anda tidak berwenang menghapus jadwal ini.');
-        }
+        // HENOCH FIX: Gunakan helper method dari model User
+        $isManager = $isSuperAdmin || $user->isLeaderKomsel() || $user->isPartner() || $user->isOTR();
 
-        if (!$isSuperAdmin && !$user->isLeaderKomsel()) {
-            return redirect()->route('jadwal')->with('error', 'Akses Ditolak: Hanya Leader yang boleh hapus.');
+        if (!$isManager || (!$isSuperAdmin && !in_array($schedule->komsel_id, $leaderKomselIds))) {
+             return redirect()->route('jadwal')->with('error', 'Anda tidak berwenang menghapus jadwal ini.');
         }
 
         $schedule->delete();
@@ -279,7 +286,23 @@ class KomselController extends Controller
             return ['id' => $id, 'nama' => $nama];
         })->sortBy('nama')->values(); 
 
-        return response()->json(['users' => $usersInKomsel]);
+        // --- TAMBAHAN: AMBIL DAFTAR TAMU UNIK (Autocomplete) ---
+        // Kita ambil Nama & Phone yang pernah ada di database lokal kita
+        $guestSuggestions = GuestAttendance::select('name', 'phone')
+            ->whereNotNull('name')
+            ->groupBy('name', 'phone')
+            ->get()
+            ->map(function($g) {
+                return [
+                    'nama' => $g->name,
+                    'phone' => $g->phone ?? ''
+                ];
+            });
+
+        return response()->json([
+            'users' => $usersInKomsel,
+            'guests_history' => $guestSuggestions // Kirim data tamu buat autocomplete
+        ]);
     }
 
     public function getAttendance(Request $request, Schedule $schedule)
@@ -296,7 +319,14 @@ class KomselController extends Controller
         $allApiUsers = $adminList->union($jemaatList);
 
         $presentUserIds = $schedule->attendances()->pluck('user_id');
-        $guestNames = $schedule->guestAttendances()->pluck('name');
+        
+        // PEMBARUAN: Ambil Nama dan Nomor HP Tamu
+        $guests = $schedule->guestAttendances()->select('name', 'phone')->get()->map(function($g) {
+            return [
+                'nama' => $g->name,
+                'phone' => $g->phone ?? '-'
+            ];
+        });
 
         $present_users = [];
         foreach ($presentUserIds as $id) {
@@ -314,13 +344,15 @@ class KomselController extends Controller
                 }
             }
         }
-        return response()->json(['present_users' => $present_users, 'guests' => $guestNames]);
+        
+        return response()->json([
+            'present_users' => $present_users, 
+            'guests' => $guests // Sekarang kirim array of objects (nama & phone)
+        ]);
     }
 
     /**
-     * Store Attendance [FINAL FIXED VERSION]
-     * Menangani User yang belum ada di DB Lokal (Error 1452)
-     * Menangani Email Kembar (Error 1062)
+     * Store Attendance [HENOCH UPDATED: HANDLE FORMDATA & FINANCE]
      */
     public function storeAttendance(Request $request, Schedule $schedule)
     {
@@ -331,80 +363,241 @@ class KomselController extends Controller
             return response()->json(['error' => 'Tidak diizinkan'], 403);
         }
 
+        // Gunakan nullable karena FormData mengirim null jika kosong
         $validated = $request->validate([
-            'present_users' => 'present|array',
-            'present_users.*' => 'integer', 
-            'guest_names' => 'present|array',
-            'guest_names.*' => 'string|max:255',
+            'present_users' => 'nullable|array',
+            'guests' => 'nullable|array',
+            'guests.*.name' => 'required|string|max:255',
+            'guests.*.phone' => 'nullable|string|max:20',
+            'persembahan' => 'nullable',
+            'bukti_transfer' => 'nullable|image|mimes:jpeg,png,jpg|max:2048',
         ]);
 
-        // 1. Ambil Data Cache untuk Sync Dadakan
         $jemaatList = collect(Cache::get(self::CACHE_KEY['jemaat_list'], []));
         $leaderList = collect(Cache::get(self::CACHE_KEY['leader_list'], []));
         $allApiUsers = $jemaatList->concat($leaderList)->map(function($item){ return (array)$item; })->keyBy('id');
 
-        DB::transaction(function () use ($schedule, $validated, $allApiUsers) {
-            $schedule->attendances()->delete();
-            $schedule->guestAttendances()->delete();
-            
-            foreach ($validated['present_users'] as $userId) {
-                // Cek apakah user sudah ada di DB Lokal?
-                $localUser = User::find($userId);
+        Schema::disableForeignKeyConstraints();
 
-                // Jika belum ada, Buat User Baru (Sync Dadakan)
-                if (!$localUser) {
+        try {
+            DB::transaction(function () use ($schedule, $request, $allApiUsers) {
+                $schedule->attendances()->delete();
+                $schedule->guestAttendances()->delete();
+                
+                // Baca data dari request->input karena FormData format
+                $presentUsersArr = $request->input('present_users', []);
+                foreach ($presentUsersArr as $userId) {
                     $apiData = $allApiUsers->get($userId);
-                    
                     if ($apiData) {
-                        $email = $apiData['email'] ?? null;
-
-                        // [FIX CRITICAL] Cek jika email kembar, tambahkan ID di depannya
-                        if ($email && User::where('email', $email)->exists()) {
+                        $email = $apiData['email'] ?? ($userId . "@kairosmanado.id");
+                        if (User::where('email', $email)->where('id', '!=', $userId)->exists()) {
                             $email = $userId . '_' . $email; 
                         }
-
-                        User::create([
-                            'id' => $userId,
-                            'name' => $apiData['nama'] ?? $apiData['name'] ?? 'Tanpa Nama',
-                            'email' => $email, 
-                            'password' => bcrypt('default123'),
-                            'no_hp' => $apiData['no_hp'] ?? null,
-                            'komsel_id' => $apiData['komsel_id'] ?? null,
-                        ]);
-                    } else {
-                        continue; // Skip jika data API tidak ditemukan
+                        User::updateOrCreate(
+                            ['id' => $userId],
+                            [
+                                'name' => $apiData['nama'] ?? $apiData['name'] ?? 'User Sync',
+                                'email' => $email, 
+                                'password' => bcrypt('default123'),
+                                'no_hp' => $apiData['no_hp'] ?? null,
+                                'komsel_id' => $apiData['komsel_id'] ?? null,
+                            ]
+                        );
                     }
+                    Attendance::create(['schedule_id' => $schedule->id, 'user_id' => $userId]);
                 }
 
-                Attendance::create(['schedule_id' => $schedule->id, 'user_id' => $userId]);
-            }
+                $guestsArr = $request->input('guests', []);
+                foreach ($guestsArr as $guest) {
+                    GuestAttendance::create([
+                        'schedule_id' => $schedule->id, 
+                        'name' => $guest['name'],
+                        'phone' => $guest['phone'] ?? null
+                    ]);
+                }
 
-            foreach ($validated['guest_names'] as $guestName) {
-                GuestAttendance::create(['schedule_id' => $schedule->id, 'name' => $guestName]);
-            }
-        });
+                // SIMPAN KEUANGAN
+                $nominal = preg_replace('/[^0-9]/', '', $request->input('persembahan', 0));
+                $schedule->persembahan = $nominal ?: 0;
 
-        $message = sprintf('Absensi berhasil disimpan: %d anggota dan %d tamu.', count($validated['present_users']), count($validated['guest_names']));
-        return response()->json(['message' => $message]);
+                if ($request->hasFile('bukti_transfer')) {
+                    if ($schedule->bukti_transfer && \Storage::disk('public')->exists($schedule->bukti_transfer)) {
+                        \Storage::disk('public')->delete($schedule->bukti_transfer);
+                    }
+                    $schedule->bukti_transfer = $request->file('bukti_transfer')->store('bukti_persembahan', 'public');
+                }
+
+                $schedule->save();
+            });
+
+            Schema::enableForeignKeyConstraints();
+            return response()->json(['message' => 'Laporan berhasil disimpan!']);
+
+        } catch (\Exception $e) {
+            Schema::enableForeignKeyConstraints();
+            return response()->json(['message' => 'Gagal Simpan: ' . $e->getMessage()], 500);
+        }
     }
 
     public function assignKomsel(Request $request, $userId) { return back()->with('error', 'Fitur belum tersedia.'); }
-
+    
+    /**
+     * Kirim broadcast WhatsApp ke jemaat di komsel terkait
+     * 
+     * @param \App\Models\Schedule $schedule
+     * @return void
+     */
+    
     private function broadcastJadwalToKomsel($schedule)
     {
+        // 1. Ambil seluruh data jemaat dari Cache API
         $allJemaat = Cache::remember(self::CACHE_KEY['jemaat_list'], self::CACHE_TTL, fn() => $this->apiService->getAllJemaat() ?: []);
 
+        // 2. Filter jemaat yang berada di komsel ini dan memiliki nomor HP valid
         $targetPhoneNumbers = collect($allJemaat)
             ->filter(function ($jemaat) use ($schedule) {
                 $jKomselId = is_array($jemaat) ? ($jemaat['komsel_id'] ?? null) : ($jemaat->komsel_id ?? null);
-                $jNoHp = is_array($jemaat) ? ($jemaat['no_hp'] ?? null) : ($jemaat->no_hp ?? null);
-                return $jKomselId == $schedule->komsel_id && !empty($jNoHp);
-            })
-            ->pluck('no_hp')->unique()->toArray();
+                $jNoHp     = is_array($jemaat) ? ($jemaat['no_hp'] ?? null)     : ($jemaat->no_hp ?? null);
+                
+                // Bersihkan karakter selain angka
+                $cleanHp = preg_replace('/[^0-9]/', '', (string)$jNoHp);
 
+                // Syarat: Komsel cocok & nomor HP valid (minimal 10 digit, mengabaikan nomor dummy 0/00)
+                return $jKomselId == $schedule->komsel_id && strlen($cleanHp) >= 10;
+            })
+            ->pluck('no_hp')
+            ->unique()
+            ->toArray();
+
+        // 3. Jika ada nomor target yang valid, kirim pesan via Fonnte
         if (!empty($targetPhoneNumbers)) {
-            $pesan  = "*PENGUMUMAN JADWAL KOMSEL*\n\n🗓 " . $schedule->day_of_week . "\n⏰ " . $schedule->time . " WITA\n📍 " . $schedule->location . "\n\n Tuhan Yesus Memberkati!";
+            // Format Tanggal jika tersedia
+            $tanggalFormatted = $schedule->tanggal 
+                ? \Carbon\Carbon::parse($schedule->tanggal)->translatedFormat('d F Y') 
+                : '-';
+
+            $pesan  = "*PENGUMUMAN JADWAL KOMSEL*\n\n";
+            $pesan .= "Shalom! Berikut informasi ibadah Komsel terbaru:\n\n";
+            $pesan .= "🗓 *Hari/Tgl:* " . $schedule->day_of_week . " (" . $tanggalFormatted . ")\n";
+            $pesan .= "⏰ *Jam:* " . $schedule->time . " WITA\n";
+            $pesan .= "📍 *Lokasi:* " . $schedule->location . "\n";
+            
+            if (!empty($schedule->description)) {
+                $pesan .= "📝 *Catatan:* " . $schedule->description . "\n";
+            }
+            
+            $pesan .= "\nMari hadir dan bertumbuh bersama. Tuhan Yesus Memberkati! 🙏";
+
+            // Eksekusi Pengiriman
             FonnteService::send($targetPhoneNumbers, $pesan);
         }
+    }
+
+    /**
+     * [BARU] Export PDF Daftar Anggota Komsel [FIXED LEADER SELECTION]
+     */
+    public function exportPdf(Request $request, $komselId)
+    {
+        // 1. Cari Nama Komsel
+        $komsels = collect(Cache::remember(self::CACHE_KEY['komsel_list'], self::CACHE_TTL, fn() => $this->apiService->getAllKomsels() ?: []));
+        $komsel = $komsels->firstWhere('id', $komselId);
+        $komselName = $komsel['nama'] ?? $komsel['nama_time'] ?? 'Komsel';
+
+        // 2. Cari Leader Komsel Ini (DENGAN PRIORITAS ROLE LEADERS, PARTNERS, OTR)
+        $leaders = collect(Cache::remember(self::CACHE_KEY['leader_list'], self::CACHE_TTL, fn() => $this->apiService->getAllLeaders() ?: []));
+        
+        $matchedLeaders = $leaders->filter(function($l) use ($komselId) {
+            $l = (array)$l;
+            $ks = $l['komsels'] ?? [];
+            if(is_string($ks)) $ks = json_decode($ks, true);
+            return is_array($ks) && in_array((int)$komselId, array_map('intval', $ks));
+        });
+
+        // PRIORITAS: Cari yang rolenya 'Leaders', 'Partners', atau 'Orang Tua Rohani' murni
+        $leaderData = $matchedLeaders->first(function($l) {
+            $roles = array_map('strtolower', (array)($l['roles'] ?? []));
+            return (in_array('leaders', $roles) || in_array('partners', $roles) || in_array('orang tua rohani', $roles)) && !in_array('super_admin', $roles);
+        }) ?? $matchedLeaders->first(); 
+
+        $leaderName = $leaderData ? ($leaderData['nama'] ?? $leaderData['name'] ?? '-') : '-';
+
+        // 3. Ambil Daftar Anggota
+        $jemaat = collect(Cache::remember(self::CACHE_KEY['jemaat_list'], self::CACHE_TTL, fn() => $this->apiService->getAllJemaat() ?: []));
+        $members = $jemaat->where('komsel_id', $komselId)->sortBy('nama')->values();
+
+        $data = [
+            'komselName' => $komselName,
+            'leaderName' => $leaderName,
+            'members'    => $members,
+            'date'       => now()->format('d M Y')
+        ];
+
+        $pdf = Pdf::loadView('KOMSEL.pdf', $data);
+        return $pdf->download("Daftar_Anggota_{$komselName}.pdf");
+    }
+    
+    /**
+     * Update Finance Only (Persembahan & Bukti Transfer)
+     */
+    public function updateFinance(Request $request, Schedule $schedule)
+    {
+        $request->validate([
+            'bukti_transfer' => 'nullable|image|mimes:jpeg,png,jpg|max:2048',
+        ]);
+
+        try {
+            $nominal = preg_replace('/[^0-9]/', '', $request->persembahan);
+            $schedule->persembahan = $nominal ?: 0;
+
+            if ($request->hasFile('bukti_transfer')) {
+                if ($schedule->bukti_transfer && \Storage::disk('public')->exists($schedule->bukti_transfer)) {
+                    \Storage::disk('public')->delete($schedule->bukti_transfer);
+                }
+                $schedule->bukti_transfer = $request->file('bukti_transfer')->store('bukti_persembahan', 'public');
+            }
+
+            $schedule->save();
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Laporan keuangan berhasil diperbarui!'
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage()
+            ], 500);
+        }
+    }
+    
+        /**
+     * Menampilkan halaman test Fonnte
+     */
+    public function testFonnteView()
+    {
+        return view('KOMSEL.testFonnte');
+    }
+    
+    /**
+     * Eksekusi pengiriman pesan uji coba ke 2 nomor
+     */
+    public function testFonnteSend(Request $request)
+    {
+        // Class/Array berisi 2 nomor tujuan uji coba (Ganti dengan nomor aktifmu)
+        $targetNumbers = [
+            '082154325366', // Nomor ke-1
+            '085240543123'  // Nomor ke-2
+        ];
+    
+        $pesan = "*PESAN TESTING FONNTE*\n\napakah ini jadi ato nynda.. test.. testt.. time.kairosmanado.id";
+    
+        // Panggil Service Fonnte
+        $response = FonnteService::send($targetNumbers, $pesan);
+    
+        if ($response && isset($response['status']) && $response['status'] == true) {
+            return back()->with('success', 'Pesan berhasil dikirim ke 2 nomor target! Response Fonnte: ' . json_encode($response));
+        }
+    
+        return back()->with('error', 'Gagal mengirim pesan. Cek log atau response: ' . json_encode($response));
     }
 }

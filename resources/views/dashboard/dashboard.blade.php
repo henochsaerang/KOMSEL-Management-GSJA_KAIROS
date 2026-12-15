@@ -120,6 +120,8 @@
                     Selamat Datang, 
                     @if (in_array('super_admin', Auth::user()->roles ?? [])) Admin! 
                     @elseif (in_array('Leaders', Auth::user()->roles ?? [])) Leader! 
+                    @elseif (in_array('Partners', Auth::user()->roles ?? [])) Partner!
+                    @elseif (in_array('Orang Tua Rohani', Auth::user()->roles ?? [])) Orang Tua Rohani!
                     @else {{ explode(' ', Auth::user()->name)[0] }}! @endif
                 </h2>
                 <p class="mb-0 opacity-75">Berikut adalah ringkasan aktivitas pelayanan KOMSEL & OIKOS.</p>

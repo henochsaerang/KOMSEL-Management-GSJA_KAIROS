@@ -4,48 +4,51 @@
 
 @push('styles')
 <style>
-    /* === VARIABLES & GENERAL === */
-    :root {
-        --bg-soft: #f8f9fa;
-        --card-bg: #ffffff;
-        --border-color: #eff2f5;
-        --text-main: #344767;
-        --text-sub: #7b809a;
-        --primary-soft: rgba(94, 114, 228, 0.1);
-        --primary-color: #5e72e4;
+    /* === VARIABEL LOKAL (Menggunakan Global var dari app.blade) === */
+    .member-page-wrapper {
+        --local-bg: var(--bs-body-bg);
+        --local-card: var(--element-bg);
+        --local-border: var(--border-color);
+        --local-text: var(--bs-body-color);
+        --local-subtext: var(--text-secondary);
+        --local-hover: var(--hover-bg);
+        --local-subtle: var(--element-bg-subtle);
     }
 
-    /* === CARD & STRUCTURE === */
+    /* === STRUKTUR KAD MODERN === */
     .card-modern {
-        background: var(--card-bg);
-        border: 1px solid rgba(0,0,0,0.05);
+        background: var(--element-bg);
+        border: 1px solid var(--border-color);
         border-radius: 1rem;
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px -1px rgba(0, 0, 0, 0.02);
+        box-shadow: var(--shadow-sm);
+        overflow: hidden;
     }
     
-    /* === TABLE STYLING === */
+    /* === GAYA JADUAL === */
     .table > :not(caption) > * > * {
         padding: 1rem 1.5rem;
         border-bottom-color: var(--border-color);
+        color: var(--bs-body-color);
+        background-color: transparent;
     }
     .table thead th {
         font-size: 0.75rem;
         text-transform: uppercase;
         letter-spacing: 0.5px;
-        color: var(--text-sub);
+        color: var(--text-secondary);
         font-weight: 700;
-        background-color: #fcfcfc;
+        background-color: var(--element-bg-subtle) !important;
         border-bottom: 2px solid var(--border-color);
     }
-    .table tbody tr:hover {
-        background-color: #fafbff;
+    .table tbody tr:hover td {
+        background-color: var(--hover-bg) !important;
     }
     
-    /* === AVATAR === */
+    /* === AVATAR INISIAL === */
     .avatar-initial {
         width: 42px;
         height: 42px;
-        background: linear-gradient(310deg, #5e72e4 0%, #825ee4 100%);
+        background: linear-gradient(310deg, var(--primary-color) 0%, #825ee4 100%);
         color: white;
         border-radius: 50%;
         display: flex;
@@ -56,9 +59,9 @@
         box-shadow: 0 4px 6px -1px rgba(94, 114, 228, 0.3);
     }
 
-    /* === BADGES === */
+    /* === LENCANA === */
     .badge-komsel {
-        background-color: var(--primary-soft);
+        background-color: var(--primary-bg-subtle);
         color: var(--primary-color);
         padding: 0.5em 0.9em;
         border-radius: 8px;
@@ -69,22 +72,23 @@
         gap: 6px;
     }
     .badge-role {
-        background-color: #e9ecef;
-        color: var(--text-main);
+        background-color: var(--element-bg-subtle);
+        color: var(--bs-body-color);
+        border: 1px solid var(--border-color);
         border-radius: 6px;
         padding: 4px 10px;
         font-size: 0.75rem;
         font-weight: 600;
     }
 
-    /* === CUSTOM DROPDOWN FILTER === */
+    /* === PENAPIS DROPDOWN KUSTOM === */
     .filter-dropdown {
         position: relative;
         min-width: 260px;
     }
     .filter-trigger {
-        background: white;
-        border: 1px solid #d2d6da;
+        background: var(--element-bg);
+        border: 1px solid var(--border-color);
         padding: 0.6rem 1rem;
         border-radius: 0.75rem;
         cursor: pointer;
@@ -92,103 +96,169 @@
         justify-content: space-between;
         align-items: center;
         transition: all 0.2s;
+        color: var(--bs-body-color);
     }
     .filter-trigger:hover, .filter-trigger.active {
         border-color: var(--primary-color);
-        box-shadow: 0 0 0 2px var(--primary-soft);
+        box-shadow: 0 0 0 2px var(--primary-bg-subtle);
     }
     .filter-menu {
         position: absolute;
         top: 110%;
         left: 0;
         width: 100%;
-        background: white;
+        background: var(--element-bg);
         border-radius: 0.75rem;
-        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        box-shadow: var(--shadow-md);
         border: 1px solid var(--border-color);
         z-index: 1000;
         display: none;
         overflow: hidden;
     }
     .filter-menu.show { display: block; animation: fadeIn 0.2s ease; }
-    .filter-search { padding: 10px; border-bottom: 1px solid var(--border-color); background: #f8f9fa; }
-    .filter-search input { width: 100%; padding: 6px 10px; border: 1px solid #d2d6da; border-radius: 6px; font-size: 0.85rem; }
+    .filter-search { 
+        padding: 10px; 
+        border-bottom: 1px solid var(--border-color); 
+        background: var(--element-bg-subtle); 
+    }
+    .filter-search input { 
+        width: 100%; 
+        padding: 6px 10px; 
+        border: 1px solid var(--border-color); 
+        border-radius: 6px; 
+        font-size: 0.85rem; 
+        background: var(--input-bg);
+        color: var(--bs-body-color);
+    }
     .filter-options { max-height: 250px; overflow-y: auto; }
     .filter-item {
         padding: 8px 12px;
         cursor: pointer;
         font-size: 0.9rem;
-        color: var(--text-main);
+        color: var(--bs-body-color);
         transition: background 0.15s;
     }
-    .filter-item:hover { background-color: var(--primary-soft); color: var(--primary-color); }
+    .filter-item:hover { background-color: var(--hover-bg); color: var(--primary-color); }
     .filter-item.selected { background-color: var(--primary-color); color: white; }
 
-    /* === MOBILE RESPONSIVE === */
+    /* === TOMBOL PDF KUSTOM === */
+    .btn-pdf-export {
+        background-color: #dc3545;
+        color: white;
+        border: none;
+        padding: 0.6rem 1.2rem;
+        border-radius: 0.75rem;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        transition: all 0.2s ease;
+        text-decoration: none;
+    }
+    .btn-pdf-export:hover {
+        background-color: #bb2d3b;
+        color: white;
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(220, 53, 69, 0.2);
+    }
+
+    /* === RESPONSIVE MUDAH ALIH === */
     @media (max-width: 768px) {
         .table thead { display: none; }
         .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
         
         .table tr {
             margin-bottom: 1rem;
-            background: white;
+            background: var(--element-bg);
             border: 1px solid var(--border-color);
             border-radius: 1rem;
-            padding: 1rem;
+            padding: 1.25rem;
             position: relative;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.02);
+            box-shadow: var(--shadow-sm);
         }
         
-        .table td { border: none; padding: 0.25rem 0; text-align: left; }
+        .table td { border: none !important; padding: 0.35rem 0 !important; text-align: left; }
+        .table td:nth-child(1) { display: none; }
+        .table td:nth-child(2) { margin-bottom: 0.5rem; padding-right: 50px !important; }
+        .table td:nth-child(3) { display: inline-block; margin-right: 10px; }
+        .table td:nth-child(4) { display: inline-block; }
         
-        /* Layout Mobile */
-        .table td:nth-child(1) { display: none; } /* No */
-        .table td:nth-child(2) { margin-bottom: 0.5rem; padding-right: 50px; } /* Nama */
-        .table td:nth-child(3) { display: inline-block; margin-right: 10px; } /* Role */
-        .table td:nth-child(4) { display: inline-block; } /* Komsel */
-        
-        /* Action Button Absolute Top Right */
         .table td:nth-child(5) {
             position: absolute;
-            top: 1rem;
-            right: 1rem;
+            top: 1.25rem;
+            right: 1.25rem;
             width: auto;
-            padding: 0;
+            padding: 0 !important;
         }
-        .table td:nth-child(5) .btn span { display: none; } /* Hide Text "Jadwal" */
+        .table td:nth-child(5) .btn span { display: none; }
         .table td:nth-child(5) .btn {
-            border-radius: 50%;
-            width: 36px;
-            height: 36px;
+            border-radius: 50% !important;
+            width: 40px;
+            height: 40px;
             padding: 0;
             display: flex;
             align-items: center;
             justify-content: center;
         }
     }
+
+    /* Penyelarasan Menu Dropdown Aksi */
+    .dropdown-menu {
+        background-color: var(--element-bg);
+        border: 1px solid var(--border-color);
+        box-shadow: var(--shadow-md);
+    }
+    .dropdown-item {
+        color: var(--bs-body-color);
+    }
+    .dropdown-item:hover {
+        background-color: var(--hover-bg);
+    }
+    .dropdown-divider {
+        border-top: 1px solid var(--border-color);
+    }
+
     @keyframes fadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
 </style>
 @endpush
 
 @section('konten')
-<div class="container-fluid py-4">
+<div class="container-fluid py-4 member-page-wrapper">
     
-    {{-- HEADER SECTION --}}
+    @php
+        $currUser = Auth::user();
+        $currRoles = array_map('strtolower', $currUser ? ($currUser->roles ?? []) : []);
+        
+        // HENOCH PROTOCOL: Perluas pengecekan hak akses ke Partners dan Orang Tua Rohani 
+        $isAdminOrLeader = $currUser && (
+            in_array('super_admin', $currRoles) || 
+            in_array('leaders', $currRoles) || 
+            in_array('partners', $currRoles) || 
+            in_array('orang tua rohani', $currRoles) ||
+            $currUser->is_coordinator
+        );
+    @endphp
+
+    {{-- BAHAGIAN HEADER --}}
     <div class="row align-items-center mb-4 g-3">
         <div class="col-md-6">
-            <h4 class="fw-bold mb-1 text-dark">Data Anggota Komsel</h4>
-            <p class="text-secondary small mb-0">Kelola data jemaat, penugasan komsel, dan jadwal kunjungan.</p>
+            <h4 class="fw-bold mb-1" style="color: var(--bs-body-color);">Data Anggota Komsel</h4>
+            <p class="small mb-0" style="color: var(--text-secondary);">Lihat data jemaat dan tugasan komuniti sel.</p>
         </div>
-        <div class="col-md-6 d-flex justify-content-md-end gap-2">
-            {{-- Filter Custom --}}
+        <div class="col-md-6 d-flex justify-content-md-end gap-2 align-items-center">
+            
+            {{-- TOMBOL PDF (Muncul hanya saat difilter) --}}
+            <a href="#" id="pdfDownloadBtn" class="btn-pdf-export d-none">
+                <i class="bi bi-file-earmark-pdf-fill"></i>
+                <span>Download PDF</span>
+            </a>
+
             <div class="filter-dropdown" id="komselFilter">
                 <input type="hidden" id="selectedKomselId" value="all">
-                
                 <div class="filter-trigger" id="filterTrigger">
                     <span class="text-truncate fw-medium" id="filterLabel">Semua Komsel</span>
                     <i class="bi bi-chevron-down ms-2 small text-secondary"></i>
                 </div>
-
                 <div class="filter-menu">
                     <div class="filter-search">
                         <input type="text" placeholder="Cari nama komsel..." id="filterSearchInput">
@@ -196,7 +266,6 @@
                     <div class="filter-options">
                         <div class="filter-item selected" data-value="all" data-label="Semua Komsel">Semua Komsel</div>
                         @foreach($komsels as $komsel)
-                            {{-- Gunakan array syntax karena komsels adalah collection of arrays --}}
                             <div class="filter-item" data-value="{{ $komsel['id'] }}" data-label="{{ $komsel['nama'] }}">
                                 {{ $komsel['nama'] }}
                             </div>
@@ -207,72 +276,69 @@
         </div>
     </div>
 
-    {{-- MAIN CARD --}}
+    {{-- KAD UTAMA --}}
     <div class="card card-modern">
-        {{-- Search Bar --}}
-        <div class="p-3 border-bottom bg-light bg-opacity-25">
-            <div class="input-group border rounded-3 bg-white overflow-hidden" style="max-width: 400px;">
-                <span class="input-group-text bg-white border-0 ps-3 text-secondary"><i class="bi bi-search"></i></span>
-                <input type="text" class="form-control border-0 shadow-none ps-2" id="searchName" placeholder="Cari nama anggota..." autocomplete="off">
+        {{-- Kotak Carian --}}
+        <div class="p-3 border-bottom" style="background-color: var(--element-bg-subtle);">
+            <div class="input-group border rounded-3 overflow-hidden" style="max-width: 400px; background-color: var(--input-bg); border-color: var(--border-color) !important;">
+                <span class="input-group-text border-0 ps-3" style="background: transparent; color: var(--text-secondary);"><i class="bi bi-search"></i></span>
+                <input type="text" class="form-control border-0 shadow-none ps-2" id="searchName" placeholder="Cari nama anggota..." autocomplete="off" style="background: transparent; color: var(--bs-body-color);">
             </div>
         </div>
 
-        {{-- Table --}}
+        {{-- Jadual --}}
         <div class="table-responsive">
             <table class="table align-middle mb-0">
                 <thead>
                     <tr>
                         <th class="ps-4" style="width: 50px;">#</th>
                         <th>Profil Anggota</th>
-                        <th>Peran (Role)</th>
-                        <th>Komunitas Sel</th>
-                        <th class="text-end pe-4">Aksi</th>
+                        <th>Peranan (Role)</th>
+                        <th>Komuniti Sel</th>
+                        @if($isAdminOrLeader)
+                            <th class="text-end pe-4">Aksi</th>
+                        @endif
                     </tr>
                 </thead>
                 <tbody id="memberTableBody">
                     @forelse($users as $user)
-                        {{-- Data attribute komsel-id penting untuk filter --}}
                         <tr data-komsel-id="{{ $user->komsel_id ?? 'none' }}" class="member-row">
-                            <td class="ps-4 text-secondary fw-bold small">{{ $loop->iteration }}</td>
-                            
+                            <td class="ps-4 fw-bold small" style="color: var(--text-secondary);">{{ $loop->iteration }}</td>
                             <td>
                                 <div class="d-flex align-items-center">
                                     <div class="avatar-initial me-3">
-                                        {{-- Fallback jika nama kosong --}}
                                         {{ substr($user->name ?? 'A', 0, 1) }}
                                     </div>
                                     <div class="d-flex flex-column">
-                                        <span class="text-dark fw-bold name-text">{{ $user->name }}</span>
-                                        <span class="text-secondary small" style="font-size: 0.75rem;">
+                                        <span class="fw-bold name-text" style="color: var(--bs-body-color);">{{ $user->name }}</span>
+                                        <span class="small" style="font-size: 0.75rem; color: var(--text-secondary);">
                                             <i class="bi bi-telephone me-1"></i> {{ $user->no_hp ?? '-' }}
                                         </span>
                                     </div>
                                 </div>
                             </td>
-
                             <td>
-                                {{-- Jika ada roles, tampilkan yang pertama. Jika tidak, Anggota --}}
                                 @if(isset($user->roles) && !empty($user->roles) && isset($user->roles[0]))
                                     <span class="badge-role">{{ $user->roles[0] }}</span>
                                 @else
                                     <span class="badge-role">Anggota</span>
                                 @endif
                             </td>
-
                             <td>
                                 @if(!empty($user->komsel_name) && $user->komsel_name !== '-')
                                     <span class="badge-komsel">
                                         <i class="bi bi-people-fill"></i> {{ $user->komsel_name }}
                                     </span>
                                 @else
-                                    <span class="text-secondary small fst-italic ms-1">Belum ada komsel</span>
+                                    <span class="small fst-italic ms-1" style="color: var(--text-secondary);">Belum ada komsel</span>
                                 @endif
                             </td>
 
+                            @if($isAdminOrLeader)
                             <td class="text-end pe-4">
                                 <div class="dropdown">
-                                    <button class="btn btn-sm btn-white border shadow-sm text-primary fw-bold" type="button" data-bs-toggle="dropdown">
-                                        <i class="bi bi-calendar-plus me-1"></i> <span>Jadwal</span>
+                                    <button class="btn btn-sm border shadow-sm text-primary fw-bold" type="button" data-bs-toggle="dropdown" style="background-color: var(--element-bg); border-color: var(--border-color)!important;">
+                                        <i class="bi bi-calendar-plus me-1"></i> <span>Jadual</span>
                                     </button>
                                     <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3 p-2">
                                         <li>
@@ -297,10 +363,11 @@
                                     </ul>
                                 </div>
                             </td>
+                            @endif
                         </tr>
                     @empty
                         <tr id="emptyState">
-                            <td colspan="5" class="text-center py-5">
+                            <td colspan="{{ $isAdminOrLeader ? '5' : '4' }}" class="text-center py-5">
                                 <div class="opacity-50">
                                     <i class="bi bi-folder-x display-4 text-secondary"></i>
                                     <p class="mt-2 fw-medium text-secondary">Belum ada data anggota.</p>
@@ -309,11 +376,10 @@
                         </tr>
                     @endforelse
                     
-                    {{-- Row untuk "Tidak ditemukan" saat filter --}}
                     <tr id="noResultRow" style="display: none;">
-                        <td colspan="5" class="text-center py-5">
+                        <td colspan="{{ $isAdminOrLeader ? '5' : '4' }}" class="text-center py-5">
                             <i class="bi bi-search text-secondary fs-1 opacity-50"></i>
-                            <p class="mt-2 text-secondary">Tidak ditemukan anggota dengan filter tersebut.</p>
+                            <p class="mt-2 text-secondary">Tidak ditemukan anggota dengan penapis tersebut.</p>
                         </td>
                     </tr>
                 </tbody>
@@ -326,25 +392,32 @@
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    
-    // --- 1. SEARCH & FILTER LOGIC ---
     const searchInput = document.getElementById('searchName');
     const komselInput = document.getElementById('selectedKomselId');
     const rows = document.querySelectorAll('.member-row');
     const noResultRow = document.getElementById('noResultRow');
-    const emptyState = document.getElementById('emptyState'); 
+    const pdfBtn = document.getElementById('pdfDownloadBtn');
 
     function applyFilter() {
         const searchText = searchInput.value.toLowerCase();
         const filterKomsel = komselInput.value;
         let visibleCount = 0;
 
+        // --- UPDATE LINK & VISIBILITY TOMBOL PDF ---
+        if (filterKomsel !== 'all') {
+            pdfBtn.classList.remove('d-none');
+            // Ganti URL ke route export PDF yang kamu buat di web.php
+            let pdfUrl = "{{ url('/komsel/export-pdf') }}/" + filterKomsel;
+            pdfBtn.setAttribute('href', pdfUrl);
+        } else {
+            pdfBtn.classList.add('d-none');
+        }
+
         rows.forEach(row => {
             const nameEl = row.querySelector('.name-text');
             const name = nameEl ? nameEl.textContent.toLowerCase() : '';
             const komselId = row.getAttribute('data-komsel-id');
 
-            // Cek kondisi
             const matchName = name.includes(searchText);
             const matchKomsel = (filterKomsel === 'all' || komselId == filterKomsel);
 
@@ -356,19 +429,14 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
 
-        // Toggle No Result State
         if (rows.length > 0) {
             noResultRow.style.display = (visibleCount === 0) ? 'table-row' : 'none';
         }
     }
 
-    // Event Listeners
     searchInput.addEventListener('input', applyFilter);
 
-
-    // --- 2. CUSTOM DROPDOWN LOGIC ---
     const dropdown = document.getElementById('komselFilter');
-    // Cek jika elemen filter ada (untuk mencegah error di halaman kosong)
     if(dropdown) {
         const trigger = document.getElementById('filterTrigger');
         const menu = dropdown.querySelector('.filter-menu');
@@ -376,7 +444,6 @@ document.addEventListener('DOMContentLoaded', function() {
         const filterSearch = document.getElementById('filterSearchInput');
         const options = dropdown.querySelectorAll('.filter-item');
 
-        // Toggle Menu
         trigger.addEventListener('click', (e) => {
             e.stopPropagation();
             menu.classList.toggle('show');
@@ -384,27 +451,20 @@ document.addEventListener('DOMContentLoaded', function() {
             if(menu.classList.contains('show')) filterSearch.focus();
         });
 
-        // Pilih Opsi
         options.forEach(opt => {
             opt.addEventListener('click', function() {
-                // Update UI
                 label.textContent = this.getAttribute('data-label');
                 options.forEach(o => o.classList.remove('selected'));
                 this.classList.add('selected');
-
-                // Update Logic
                 komselInput.value = this.getAttribute('data-value');
-                applyFilter(); // Trigger filter tabel
-
-                // Tutup
+                applyFilter();
                 menu.classList.remove('show');
                 trigger.classList.remove('active');
-                filterSearch.value = ''; // Reset search dropdown
-                filterDropdownOptions(''); // Reset list options
+                filterSearch.value = '';
+                filterDropdownOptions('');
             });
         });
 
-        // Search di dalam Dropdown Options
         filterSearch.addEventListener('input', (e) => {
             filterDropdownOptions(e.target.value.toLowerCase());
         });
@@ -416,7 +476,6 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         }
 
-        // Klik di luar menutup dropdown
         document.addEventListener('click', (e) => {
             if (!dropdown.contains(e.target)) {
                 menu.classList.remove('show');

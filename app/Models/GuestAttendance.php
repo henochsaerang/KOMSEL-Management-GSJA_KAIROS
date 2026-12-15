@@ -11,7 +11,8 @@ class GuestAttendance extends Model
 
     protected $fillable = [
         'schedule_id',
-        'name', // Nama tamu disimpan text
+        'name', 
+        'phone',
     ];
 
     public function schedule()
